@@ -2981,3 +2981,8 @@ export const messages=pgTable('messages',{
 export const messageReactions=pgTable('message_reactions',{
  messageId:text('message_id').notNull().references(()=>messages.id,{onDelete:'cascade'}),userId:text('user_id').notNull().references(()=>users.id,{onDelete:'cascade'}),emoji:text('emoji').notNull(),createdAt:timestamp('created_at',{withTimezone:true}).notNull().defaultNow()
 },t=>({key:primaryKey({columns:[t.messageId,t.userId,t.emoji]})}));
+
+// Dashboards people build from widgets (source, measure, grouping, chart). Each viewer's own permissions decide what the widgets count.
+export const dashboards=pgTable('dashboards',{
+ id:text('id').primaryKey(),organizationId:text('organization_id').notNull().references(()=>organizations.id,{onDelete:'cascade'}),ownerId:text('owner_id').notNull().references(()=>users.id,{onDelete:'cascade'}),title:text('title').notNull(),shared:boolean('shared').notNull().default(false),widgets:jsonb('widgets').notNull().default(sql`'[]'::jsonb`),createdAt:timestamp('created_at',{withTimezone:true}).notNull().defaultNow(),updatedAt:timestamp('updated_at',{withTimezone:true}).notNull().defaultNow()
+},t=>({org:index('dashboards_org_idx').on(t.organizationId,t.updatedAt),owner:index('dashboards_owner_idx').on(t.ownerId)}));
