@@ -277,6 +277,14 @@ export function createProofs(pool: Pool, deps: Deps) {
       const version = (await db.query("select id, number from proof_versions where review_id=$1 order by number desc limit 1", [reviewId])).rows[0];
       await db.query("update proof_versions set decision=$2, decided_by=$3, decided_at=now(), decision_note=$4 where id=$1", [version.id, parsed.data.decision, actor.id, parsed.data.note ?? null]);
       await db.query("update proof_reviews set status=$2, updated_at=now() where id=$1", [reviewId, parsed.data.decision]);
+      // Task automations can react ("when the client approves, move the task to Completed"). Like the tasks trigger,
+      // events are only recorded for organizations that have an enabled rule.
+      if (review.task_id) {
+        await db.query(
+          `insert into task_events (organization_id, task_id, project_id, kind, changes)
+           select $1, $2, $3, 'proof', $4::jsonb where exists (select 1 from task_automation_rules where organization_id=$1 and enabled)`,
+          [review.organization_id, review.task_id, review.project_id, JSON.stringify({ proof: { decision: parsed.data.decision, reviewId, title: review.title, version: version.number } })]);
+      }
       return { review, version: version.number };
     });
     const note = parsed.data.note ? `: ${parsed.data.note}` : "";
