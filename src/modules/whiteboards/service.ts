@@ -8,7 +8,7 @@ export class WhiteboardError extends Error {
 }
 
 /** Limits keep a board well under the 10 MB request body and the database row reasonable. */
-export const LIMITS = { elements: 20000, fileBytes: 25 * 1024 * 1024, fileCount: 200, title: 200 };
+export const LIMITS = { elements: 20000, fileBytes: 25 * 1024 * 1024, fileCount: 200, title: 200, libraryItems: 500, libraryBytes: 5 * 1024 * 1024 };
 
 type Element = { id: string; version: number; versionNonce: number; index?: string | null; type: string; fileId?: string | null; [key: string]: unknown };
 type FileEntry = { id: string; mimeType: string; dataURL: string; created: number; [key: string]: unknown };
@@ -31,6 +31,9 @@ const saveInput = z.object({
   files: z.record(z.string(), file).optional(),
 }).strict();
 const projectInput = z.object({ projectId: z.string().min(1).max(128).nullable() }).strict();
+// Excalidraw library items: { id, status, elements, created, name? }. Elements are checked like board elements.
+const libraryItem = z.object({ id: z.string().min(1).max(100), status: z.enum(["published", "unpublished"]).default("unpublished"), elements: z.array(element).max(2000), created: z.number(), name: z.string().max(200).optional() }).passthrough();
+const libraryInput = z.object({ items: z.array(libraryItem).max(LIMITS.libraryItems), revision: z.number().int().min(0) }).strict();
 
 /**
  * Same rule as Excalidraw's collaboration: the higher element version wins, and on a tie the lower versionNonce.
@@ -204,5 +207,32 @@ export function createWhiteboards(pool: Pool) {
     return { id };
   }
 
-  return { list, create, get, revision, save, files, move, remove };
+  /** The organization's shared Excalidraw library ("Library" panel, items added from libraries.excalidraw.com). */
+  async function library(actor: Actor) {
+    const organizationId = member(actor);
+    const row = (await pool.query("select items, revision from whiteboard_libraries where organization_id=$1", [organizationId])).rows[0];
+    return { items: row?.items ?? [], revision: row?.revision ?? 0, canEdit: canEdit(actor) };
+  }
+
+  /**
+   * Replaces the library. `revision` is the one the editor last loaded: if someone else saved since,
+   * the save is refused with the current library so the editor can merge and retry.
+   */
+  async function saveLibrary(actor: Actor, raw: unknown) {
+    const organizationId = member(actor);
+    if (!canEdit(actor)) throw new WhiteboardError(403, "FORBIDDEN");
+    const parsed = libraryInput.safeParse(raw);
+    if (!parsed.success) throw new WhiteboardError(400, "INVALID_REQUEST");
+    const items = JSON.stringify(parsed.data.items);
+    if (items.length > LIMITS.libraryBytes) throw new WhiteboardError(413, "LIBRARY_TOO_LARGE");
+    const saved = (await pool.query(
+      `insert into whiteboard_libraries (organization_id, items, revision, updated_by, updated_at) values ($1, $2::jsonb, 1, $3, now())
+       on conflict (organization_id) do update set items=excluded.items, revision=whiteboard_libraries.revision + 1, updated_by=excluded.updated_by, updated_at=now()
+       where whiteboard_libraries.revision = $4
+       returning revision`, [organizationId, items, actor.id, parsed.data.revision])).rows[0];
+    if (!saved) throw new WhiteboardError(409, "LIBRARY_CHANGED");
+    return { revision: saved.revision };
+  }
+
+  return { list, create, get, revision, save, files, move, remove, library, saveLibrary };
 }
