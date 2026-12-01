@@ -122,6 +122,7 @@ export function createProofs(pool: Pool, deps: Deps) {
     const rows = (await pool.query(
       `select r.id, r.organization_id, r.project_id, r.task_id, r.title, r.status, r.updated_at, p.client_id, p.name project_name, t.title task_title,
          v.number as version, v.file_url, v.mime_type, v.file_name,
+         (select coalesce(jsonb_agg(x.file_url order by x.number), '[]'::jsonb) from proof_versions x where x.review_id=r.id) as file_urls,
          (select count(*)::int from proof_comments c where c.review_id=r.id and c.parent_id is null and c.status='open' and ($5::boolean is false or c.visibility='client')) open_pins
        from proof_reviews r join projects p on p.id=r.project_id left join tasks t on t.id=r.task_id
        left join lateral (select * from proof_versions v where v.review_id=r.id order by v.number desc limit 1) v on true
@@ -132,7 +133,7 @@ export function createProofs(pool: Pool, deps: Deps) {
       const rights = await rightsFor(pool, actor, row);
       if (rights.read) visible.push({
         id: row.id, title: row.title, status: row.status, projectId: row.project_id, projectName: row.project_name, taskId: row.task_id, taskTitle: row.task_title,
-        version: row.version, fileUrl: row.file_url, mimeType: row.mime_type, fileName: row.file_name, openPins: row.open_pins, updatedAt: row.updated_at, canDecide: rights.decide,
+        version: row.version, fileUrl: row.file_url, fileUrls: row.file_urls, mimeType: row.mime_type, fileName: row.file_name, openPins: row.open_pins, updatedAt: row.updated_at, canDecide: rights.decide,
       });
     }
     return visible;
