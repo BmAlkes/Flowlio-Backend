@@ -279,7 +279,7 @@ export function createConversations(pool: Pool, upload: Uploader = cloudinaryUpl
     const [message] = await decorate(actor, (await pool.query(`select ${messageColumns} from messages m left join users u on u.id=m.author_id where m.id=$1`, [messageId])).rows, access.clientOnly);
     const people = await audience(pool, conversation, visibility as "internal" | "client");
     emit?.(people.filter(userId => userId !== actor.id), "conversation:message", { conversationId, message });
-    notifyAfterMessage(pool, { conversation, actor, messageId, body: input.body || attachments.map(file => `📎 ${file.name}`).join("\n"), visibility: visibility as "internal" | "client", mentions, fromClient: access.clientOnly, audience: people }).catch(() => undefined);
+    notifyAfterMessage(pool, { conversation, actor, messageId, parentId: input.parentId ?? null, body: input.body || attachments.map(file => `📎 ${file.name}`).join("\n"), visibility: visibility as "internal" | "client", mentions, fromClient: access.clientOnly, audience: people }).catch(() => undefined);
     return message;
   }
 

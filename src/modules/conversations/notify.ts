@@ -6,7 +6,7 @@ import { logger } from "../../utils/logger.util";
 import type { Conversation } from "./access";
 
 type Event = {
-  conversation: Conversation; actor: Actor; messageId: string; body: string;
+  conversation: Conversation; actor: Actor; messageId: string; parentId?: string | null; body: string;
   visibility: "internal" | "client"; mentions: string[]; fromClient: boolean; audience: string[];
 };
 
@@ -27,7 +27,8 @@ export async function notifyAfterMessage(pool: Pool, event: Event) {
   const organizationId = conversation.organizationId;
   const author = (await pool.query<{ name: string }>("select name from users where id=$1", [actor.id])).rows[0]?.name ?? "";
   const preview = event.body.length > 200 ? event.body.slice(0, 197) + "…" : event.body;
-  const data = { conversationId: conversation.id, messageId: event.messageId, projectId: conversation.projectId, taskId: conversation.taskId };
+  // Enough for the app to open the right tab (team or client) and thread, and scroll to the message.
+  const data = { conversationId: conversation.id, messageId: event.messageId, parentId: event.parentId ?? null, visibility: event.visibility, projectId: conversation.projectId, taskId: conversation.taskId };
   try {
     const mentioned = event.mentions.filter(userId => userId !== actor.id && event.audience.includes(userId));
     if (mentioned.length) await notify(pool, organizationId, mentioned, `${author} mencionou você`, preview, data);
