@@ -3026,3 +3026,7 @@ export const clientReports=pgTable('client_reports',{
 export const clientReportRuns=pgTable('client_report_runs',{
  id:text('id').primaryKey(),reportId:text('report_id').notNull().references(()=>clientReports.id,{onDelete:'cascade'}),organizationId:text('organization_id').notNull().references(()=>organizations.id,{onDelete:'cascade'}),projectId:text('project_id').notNull().references(()=>projects.id,{onDelete:'cascade'}),weekKey:text('week_key').notNull(),status:text('status').notNull().default('draft'),data:jsonb('data').notNull(),summary:text('summary'),sendAt:timestamp('send_at',{withTimezone:true}).notNull(),sentAt:timestamp('sent_at',{withTimezone:true}),reviewedBy:text('reviewed_by').references(()=>users.id,{onDelete:'set null'}),createdAt:timestamp('created_at',{withTimezone:true}).notNull().defaultNow()
 },t=>({week:uniqueIndex('client_report_runs_week_idx').on(t.reportId,t.weekKey),due:index('client_report_runs_due_idx').on(t.status,t.sendAt),status:check('client_report_runs_status_check',sql`${t.status} in ('draft','sending','sent','skipped','failed')`)}));
+// Which first-visit screen tips a person has seen, and whether they turned tips off. Per person, so it follows them across devices.
+export const userTips=pgTable('user_tips',{
+ userId:text('user_id').primaryKey().references(()=>users.id,{onDelete:'cascade'}),seen:jsonb('seen').$type<string[]>().notNull().default(sql`'[]'::jsonb`),disabled:boolean('disabled').notNull().default(false),updatedAt:timestamp('updated_at',{withTimezone:true}).notNull().defaultNow()
+});

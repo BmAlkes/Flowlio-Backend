@@ -65,4 +65,17 @@ else{
   }
  });
 
+ test('screen tips are kept per person: seen once, turned off, reset, and junk refused',async()=>{
+  const tips=require('../src/modules/onboarding/tips').createTips(pool);
+  assert.deepEqual(await tips.get('owner'),{seen:[],disabled:false});
+  await tips.update('owner',{seen:'automations'});await tips.update('owner',{seen:'automations'});await tips.update('owner',{seen:'projects'});
+  assert.deepEqual(await tips.get('owner'),{seen:['automations','projects'],disabled:false});
+  assert.deepEqual(await tips.get('other'),{seen:[],disabled:false});
+  assert.equal((await tips.update('owner',{disabled:true})).disabled,true);
+  assert.deepEqual((await tips.get('owner')).seen,['automations','projects']);
+  assert.deepEqual(await tips.update('owner',{reset:true}),{seen:[],disabled:false});
+  for(const body of [{},{seen:'../x'},{seen:'A'},{disabled:'yes'},{seen:'ok',extra:1},null])await assert.rejects(tips.update('owner',body),{code:'INVALID_TIP'});
+  for(let i=0;i<120;i++)await tips.update('owner',{seen:'t'+i});
+  const many=(await tips.get('owner')).seen;assert.equal(many.length,100);assert.equal(many.at(-1),'t119');
+ });
 }

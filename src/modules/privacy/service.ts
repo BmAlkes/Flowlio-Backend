@@ -112,7 +112,7 @@ export async function anonymizeUser(pool: Pool, userId: string) {
     await client.query("update user_organizations set status='inactive' where user_id=$1", [userId]);
     await client.query("update clients set user_id=null, portal_access_enabled=false where user_id=$1", [userId]);
     // Credentials, OAuth tokens and devices go; access logs stay until the 6-month retention ends.
-    for (const table of ["account", "two_factor", "push_subscriptions", "whatsapp_links", "google_calendar_sync_state", "notifications", "user_onboarding", "onboarding_progress", "ai_agent_runs", "signup_followups"]) {
+    for (const table of ["account", "two_factor", "push_subscriptions", "whatsapp_links", "google_calendar_sync_state", "notifications", "user_onboarding", "onboarding_progress", "user_tips", "ai_agent_runs", "signup_followups"]) {
       const column = table === "ai_agent_runs" ? "actor_id" : "user_id";
       await client.query(`delete from ${table} where ${column}=$1`, [userId]);
     }
