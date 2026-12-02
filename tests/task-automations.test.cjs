@@ -24,6 +24,11 @@ test('triggers fire on the right changes', () => {
   assert.ok(triggerMatches({ type: 'field_changed', fieldId: 'prio', to: 'alta' }, event({ fields: { prio: { from: null, to: 'Alta' } } })));
   assert.equal(triggerMatches({ type: 'assignee_changed' }, event({ assignee: { from: 'u1', to: null } })), false, 'unassigning is not an assignment');
   assert.equal(triggerMatches({ type: 'due_date', offsetDays: 1 }, event({})), false);
+  const proof = decision => event({ proof: { decision, reviewId: 'r1', title: 'Layout', version: 2 } }, 'proof');
+  assert.ok(triggerMatches({ type: 'client_decision', decision: 'approved' }, proof('approved')));
+  assert.equal(triggerMatches({ type: 'client_decision', decision: 'approved' }, proof('changes')), false);
+  assert.ok(triggerMatches({ type: 'client_decision' }, proof('changes')), 'no decision means either one');
+  assert.equal(triggerMatches({ type: 'client_decision' }, event({ status: { from: 'todo', to: 'completed' } })), false, 'a status change is not a client decision');
 });
 
 test('conditions look at the task as it is now', () => {

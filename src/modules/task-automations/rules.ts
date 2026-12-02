@@ -14,6 +14,8 @@ export const triggerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("status_changed"), to: status.optional() }).strict(),
   z.object({ type: z.literal("field_changed"), fieldId: id, to: value.optional() }).strict(),
   z.object({ type: z.literal("assignee_changed") }).strict(),
+  // The client decided on a file sent for approval from this task (proofing). No decision means either one.
+  z.object({ type: z.literal("client_decision"), decision: z.enum(["approved", "changes"]).optional() }).strict(),
   // offsetDays: 0 on the due date, 2 two days before, -1 a day after.
   z.object({ type: z.literal("due_date"), offsetDays: z.number().int().min(-30).max(30) }).strict(),
   z.object({ type: z.literal("schedule"), every: z.enum(["day", "week", "month"]), weekday: z.number().int().min(0).max(6).optional(), monthDay: z.number().int().min(1).max(28).optional() }).strict()
@@ -69,8 +71,8 @@ export type TaskEvent = {
   organizationId: string;
   taskId: string;
   projectId: string | null;
-  kind: "created" | "updated";
-  changes: { status?: Change; assignee?: Change; dueDate?: Change; project?: Change; fields?: Record<string, Change> };
+  kind: "created" | "updated" | "proof";
+  changes: { status?: Change; assignee?: Change; dueDate?: Change; project?: Change; fields?: Record<string, Change>; proof?: { decision: "approved" | "changes"; reviewId: string; title: string; version: number } };
   depth: number;
 };
 type Change = { from: unknown; to: unknown };
@@ -91,6 +93,8 @@ export function triggerMatches(trigger: Trigger, event: TaskEvent) {
     }
     case "assignee_changed":
       return !!event.changes.assignee && event.changes.assignee.to != null;
+    case "client_decision":
+      return event.kind === "proof" && !!event.changes.proof && (trigger.decision === undefined || event.changes.proof.decision === trigger.decision);
     default:
       return false;
   }

@@ -9,6 +9,7 @@ if (!process.env.PROOFING_TEST_DATABASE_URL) {
   const { Pool } = require('pg');
   const pool = new Pool({ connectionString: url.toString() });
   const { createProofs } = require('../src/modules/proofing/service');
+  const { processTaskAutomations } = require('../src/modules/task-automations/service');
   const uploads = [];
   const notes = [];
   const service = createProofs(pool, {
@@ -31,6 +32,7 @@ if (!process.env.PROOFING_TEST_DATABASE_URL) {
         ('vic','Vic','vic@x.test',true,false,false,'UTC','viewer',now(),now()),
         ('marcos','Marcos','marcos@x.test',true,false,false,'UTC','client',now(),now()),('other','Outro','other@x.test',true,false,false,'UTC','client',now(),now());
       insert into organizations(id,name,slug,subscription_status,created_at,updated_at) values ('org','Org','org','active',now(),now());
+      insert into user_organizations(id,user_id,organization_id,role,status,created_at,updated_at) values ('m1','owner','org','owner','active',now(),now()),('m2','ana','org','member','active',now(),now());
       insert into clients(id,name,email,organization_id,created_by,user_id,type,created_at,updated_at) values
         ('padaria','Padaria','','org','owner','marcos','client',now(),now()),('outro','Outro','','org','owner','other','client',now(),now());
       insert into projects(id,name,project_number,organization_id,created_by,status,visibility,client_id,created_at,updated_at) values
@@ -101,7 +103,12 @@ if (!process.env.PROOFING_TEST_DATABASE_URL) {
     assert.equal(v2.versions.length, 2);
     assert.equal(v2.versions[0].decision, 'changes');
     assert.match(notes.at(-1).body, /Nova versão para aprovação: Layout da home \(v2\)/);
+    await pool.query(`insert into task_automation_rules (id, organization_id, name, enabled, trigger, actions, created_by)
+      values ('r-approved','org','Aprovou, concluir',true,'{"type":"client_decision","decision":"approved"}','[{"type":"set_status","status":"completed"}]','owner')`);
     const approved = await service.decide(marcos, reviewId, { decision: 'approved' });
+    const client = await pool.connect();
+    try { await client.query('begin'); await processTaskAutomations(client, new Date()); await client.query('commit'); } finally { client.release(); }
+    assert.equal((await pool.query("select status from tasks where id='home'")).rows[0].status, 'completed', 'the automation reacted to the approval');
     assert.equal(approved.status, 'approved');
     assert.equal(approved.versions[1].decidedByName, 'Marcos');
     await assert.rejects(service.newVersion(owner, reviewId, { file: { data: png, name: 'v3.png' } }), { code: 'ALREADY_APPROVED' });
