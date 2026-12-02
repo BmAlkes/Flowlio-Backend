@@ -36,6 +36,7 @@ export const schedules: Schedule[] = [
     { kind: "ai-reset", minutes: 1440, hour: 0 }, { kind: "webhook-retries", minutes: 1 }, { kind: "followup-reminders", minutes: 60 },
     { kind: "subscription-renewal", minutes: 1440, hour: 0 },
     { kind: "calendar-sync", minutes: 15 },
+    { kind: "client-reports", minutes: 60 },
 ];
 const transactional = (run: Handler["run"]): Handler => ({
     transactional: true, run: (job, client) => jobContext.run({ job, client, database: drizzle(client, { schema, casing: "snake_case" }) }, () => run(job, client))
@@ -111,6 +112,12 @@ export const handlers: Record<string, Handler> = {
     // AI calls and WhatsApp replies cannot be undone, so a failed message is never retried.
     "whatsapp-message": { transactional: false, retryable: false, run: async (job) => { await handleWhatsAppMessage(job.payload as unknown as Inbound); } },
     "subscription-renewal": { transactional: false, run: async () => { await autoRenewalService.performAutoRenewal(true); } },
+    // Weekly client e-mails: each run prepares the weeks that are due and sends drafts whose time came.
+    // Not retried: e-mails and AI credits cannot be taken back; a run is only sent once anyway.
+    "client-reports": { transactional: false, retryable: false, run: async (job) => {
+        const { clientReports } = await import("../../modules/client-reports/controller");
+        await clientReports.processDue(new Date(job.scheduled_at));
+    } },
 };
 for (const [kind, method, defaultHour] of automations) {
     handlers[kind] = transactional(async (job, client) => {

@@ -24,7 +24,7 @@ import {
 import { logger } from "@/utils/logger.util";
 import { env } from "@/utils/env.util";
 
-export type TransactionalTemplateKey = "portal_invitation" | "workflow" | "client_message"
+export type TransactionalTemplateKey = "portal_invitation" | "workflow" | "client_message" | "client_report"
   | "task_overdue"
   | "project_risk"
   | "lead_follow_up"
@@ -92,6 +92,8 @@ type TemplateDataMap = {
   portal_invitation: {title:string;message:string;url:string};
   workflow: { title: string; message: string };
   client_message: { subject: string; message: string; from: string; clientName: string };
+  // Built and escaped by the client-reports module (renderReportEmail).
+  client_report: { subject: string; html: string };
   task_overdue: TaskOverdueData;
   project_risk: ProjectRiskData;
   lead_follow_up: LeadFollowUpData;
@@ -129,6 +131,8 @@ function buildHtml<K extends TransactionalTemplateKey>(
       const escape=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
       return '<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;padding:24px;color:#1a202c"><p>Hi '+escape(value.clientName)+',</p><p><b>'+escape(value.from)+'</b> sent you a message:</p><div style="background:#f8f9fa;padding:16px;border-radius:8px;border-left:4px solid #2563eb"><p style="margin:0 0 8px;font-weight:bold">'+escape(value.subject)+'</p><p style="margin:0;white-space:pre-wrap">'+escape(value.message)+'</p></div></div>';
     }
+    case "client_report":
+      return (data as { html: string }).html;
     case "workflow": {
       const value=data as {title:string;message:string};
       const escape=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
@@ -169,6 +173,8 @@ function buildSubject(templateKey: TransactionalTemplateKey, data: any): string 
       return `[Flowlio] ${data.title}`;
     case "client_message":
       return String(data.subject).replace(/[\r\n]+/g, " ");
+    case "client_report":
+      return String(data.subject).replace(/[\r\n]+/g, " ").slice(0, 200);
     case "task_overdue":
       return `[Flowlio] Task overdue: ${data.taskTitle}`;
     case "project_risk":
@@ -203,11 +209,14 @@ export async function sendTransactionalEmail<K extends TransactionalTemplateKey>
   toName,
   templateKey,
   data,
+  fromName,
 }: {
   to: string;
   toName?: string;
   templateKey: K;
   data: TemplateDataMap[K];
+  /** Shown as the sender name ("Agency via Flowlio"); the address stays Flowlio's. */
+  fromName?: string;
 }): Promise<EmailResult> {
   if (!env.BREVO_SENDER) {
     const error = "BREVO_SENDER env variable is not configured";
@@ -225,7 +234,7 @@ export async function sendTransactionalEmail<K extends TransactionalTemplateKey>
       to: [{ email: to, name: toName ?? to }],
       subject,
       htmlContent,
-      sender: { name: env.BREVO_SENDER_NAME, email: env.BREVO_SENDER },
+      sender: { name: fromName ? fromName.replace(/[\r\n<>"]/g, " ").slice(0, 100) : env.BREVO_SENDER_NAME, email: env.BREVO_SENDER },
     });
 
     const body = (response as any)?.body ?? response;
