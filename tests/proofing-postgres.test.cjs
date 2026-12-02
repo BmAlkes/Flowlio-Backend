@@ -113,6 +113,7 @@ if (!process.env.PROOFING_TEST_DATABASE_URL) {
     assert.equal(approved.versions[1].decidedByName, 'Marcos');
     await assert.rejects(service.newVersion(owner, reviewId, { file: { data: png, name: 'v3.png' } }), { code: 'ALREADY_APPROVED' });
     assert.equal((await service.list(marcos, {}))[0].version, 2);
+    assert.deepEqual((await service.list(owner, { taskId: 'home' }))[0].fileUrls, ['https://res.cloudinary.com/demo/tasks/home.png', 'https://res.cloudinary.com/demo/proofs/1.png'], 'every version, so the original attachment keeps its badge');
   });
 
   test('without a client the team approves; uploads are type- and size-checked', async () => {
