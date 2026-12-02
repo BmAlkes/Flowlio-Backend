@@ -281,6 +281,13 @@
       "when": 1796152899817,
       "tag": "0039_whiteboard_libraries",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796201148930,
+      "tag": "0040_briefings",
+      "breakpoints": true
     }
   ]
 }
