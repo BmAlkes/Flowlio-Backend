@@ -3,6 +3,7 @@ import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { canManageClients, type Actor } from "../../security/resource-policy";
 import { logger } from "../../utils/logger.util";
+import { addBriefingDoc } from "../project-docs/service";
 
 export class BriefingError extends Error {
   constructor(public status: number, public code: string) { super(code); }
@@ -251,6 +252,12 @@ export function createBriefings(pool: Pool, deps: Deps = defaultDeps) {
       `update briefing_responses set status=coalesce($2, case when $3::text is not null then 'project' else status end),
         project_id=case when $4 then $3 else project_id end where id=$1`,
       [responseId, status ?? null, projectId ?? null, projectId !== undefined]);
+    if (projectId) {
+      // The answers become a "Briefing" page in the project's Docs (once per answer and project).
+      const row = await ownedResponse(organizationId, responseId);
+      await addBriefingDoc(pool, { organizationId, projectId, responseId, name: row.name, answers: row.answers, files: row.files, userId: actor.id })
+        .catch(error => logger.warn("Briefing doc was not created", { error: (error as Error)?.message }));
+    }
     return ownedResponse(organizationId, responseId);
   }
 

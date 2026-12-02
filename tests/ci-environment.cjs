@@ -57,6 +57,7 @@ const databases = {
   PROOFING_TEST_DATABASE_URL: [55442, "flowlio_proofing_test"],
   WHITEBOARD_TEST_DATABASE_URL: [55442, "flowlio_whiteboard_test"],
   BRIEFING_TEST_DATABASE_URL: [55442, "flowlio_briefing_test"],
+  PROJECT_DOCS_TEST_DATABASE_URL: [55442, "flowlio_project_docs_test"],
 };
 for (const [key, [port, database]] of Object.entries(databases)) {
   process.env[key] = `postgres://postgres:flowlio_local_test@127.0.0.1:${port}/${database}`;
