@@ -288,6 +288,13 @@
       "when": 1796201148930,
       "tag": "0040_briefings",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796204122214,
+      "tag": "0041_project_docs",
+      "breakpoints": true
     }
   ]
 }
