@@ -11,23 +11,42 @@ export type Emit = (userIds: string[], event: string, payload: unknown) => void;
 
 export const REACTIONS = ["👍", "❤️", "🎉", "😄", "👀", "✅"];
 const id = z.string().min(1).max(128);
+/** Files sent with a message. They travel base64-encoded in a JSON body capped at 10 MB, so 7 MB in total. */
+export const ATTACHMENT_LIMITS = { files: 5, totalBytes: 7 * 1024 * 1024 };
+export const ATTACHMENT_TYPES = /^data:(image\/(png|jpeg|webp|gif)|application\/pdf|text\/plain|text\/csv|application\/zip|application\/(msword|vnd\.openxmlformats-officedocument\.(wordprocessingml\.document|spreadsheetml\.sheet|presentationml\.presentation)|vnd\.ms-excel|vnd\.ms-powerpoint));base64,/;
+const attachmentInput = z.object({ data: z.string().regex(ATTACHMENT_TYPES), name: z.string().trim().min(1).max(200) }).strict();
+export type StoredAttachment = { name: string; url: string; type: string; size: number };
+export type Uploader = (dataUrl: string) => Promise<{ url: string }>;
 const postInput = z.object({
-  body: z.string().trim().min(1).max(4000),
+  body: z.string().trim().max(4000).default(""),
+  attachments: z.array(attachmentInput).max(ATTACHMENT_LIMITS.files).default([]),
   visibility: z.enum(["internal", "client"]).default("internal"),
   parentId: id.nullable().optional(),
   mentions: z.array(id).max(20).default([]),
   taskRefs: z.array(id).max(10).default([]),
   requestApproval: z.boolean().default(false),
-}).strict();
+}).strict().refine(input => input.body.length > 0 || input.attachments.length > 0, { message: "EMPTY_MESSAGE" });
 const contextInput = z.union([z.object({ projectId: id }).strict(), z.object({ taskId: id }).strict(), z.object({ clientId: id }).strict()]);
 const channelInput = z.object({ name: z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, "Use letters, numbers and dashes") }).strict();
 const decisionInput = z.object({ decision: z.enum(["approved", "changes"]), note: z.string().trim().max(1000).optional() }).strict();
 
 const messageColumns = `m.id, m.conversation_id as "conversationId", m.author_id as "authorId", m.author_kind as "authorKind", m.visibility,
   case when m.deleted_at is null then m.body else '' end as body, m.parent_id as "parentId", m.mentions, m.task_refs as "taskRefs", m.approval,
+  case when m.deleted_at is null then m.attachments else '[]'::jsonb end as attachments,
   m.edited_at as "editedAt", m.deleted_at as "deletedAt", m.created_at as "createdAt", u.name as "authorName", u.image as "authorImage"`;
 
-export function createConversations(pool: Pool) {
+const bytesOf = (dataUrl: string) => {
+  const base64 = dataUrl.slice(dataUrl.indexOf(",") + 1);
+  return Math.floor(base64.length * 3 / 4) - (base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0);
+};
+
+/** Uploads to Cloudinary unless a test passes its own uploader. */
+const cloudinaryUploader: Uploader = async dataUrl => {
+  const { uploadToCloudinary } = await import("../../utils/cloudinary.util");
+  return { url: (await uploadToCloudinary(dataUrl, "messages")).secure_url };
+};
+
+export function createConversations(pool: Pool, upload: Uploader = cloudinaryUploader) {
   async function load(db: Pool | PoolClient, actor: Actor, conversationId: string) {
     const conversation = (await db.query<Conversation>(`select ${conversationColumns} from conversations c where c.id=$1 and c.organization_id=$2 and c.archived_at is null`, [conversationId, actor.organizationId])).rows[0];
     if (!conversation) throw new ConversationError(404, "NOT_FOUND");
@@ -226,7 +245,7 @@ export function createConversations(pool: Pool) {
 
   async function post(actor: Actor, conversationId: string, raw: unknown, emit?: Emit) {
     const parsed = postInput.safeParse(raw);
-    if (!parsed.success) throw new ConversationError(400, "INVALID_MESSAGE", parsed.error.issues[0]?.message);
+    if (!parsed.success) throw new ConversationError(400, parsed.error.issues.some(issue => issue.message === "EMPTY_MESSAGE") ? "EMPTY_MESSAGE" : "INVALID_MESSAGE", parsed.error.issues[0]?.message);
     const input = parsed.data;
     const { conversation, access } = await load(pool, actor, conversationId);
     if (!access.post) throw new ConversationError(403, "FORBIDDEN");
@@ -243,18 +262,24 @@ export function createConversations(pool: Pool) {
     const taskRefs = access.clientOnly || !input.taskRefs.length ? [] : (await pool.query<{ id: string }>(
       "select t.id from tasks t join projects p on p.id=t.project_id where p.organization_id=$1 and t.id=any($2::text[])", [actor.organizationId, input.taskRefs])).rows.map(r => r.id);
     const approval = input.requestApproval && visibility === "client" && !access.clientOnly ? { status: "pending", requestedBy: actor.id, requestedAt: new Date().toISOString() } : null;
+    if (input.attachments.reduce((sum, file) => sum + bytesOf(file.data), 0) > ATTACHMENT_LIMITS.totalBytes) throw new ConversationError(413, "FILES_TOO_LARGE");
+    // Uploaded only after every check passed, so a refused message leaves no files behind.
+    const attachments: StoredAttachment[] = [];
+    for (const file of input.attachments) {
+      attachments.push({ name: file.name, url: (await upload(file.data)).url, type: file.data.slice(5, file.data.indexOf(";")), size: bytesOf(file.data) });
+    }
     const messageId = randomUUID();
     await pool.query(
-      `insert into messages (id, conversation_id, organization_id, author_id, author_kind, visibility, body, parent_id, mentions, task_refs, approval)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      `insert into messages (id, conversation_id, organization_id, author_id, author_kind, visibility, body, parent_id, mentions, task_refs, approval, attachments)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
       [messageId, conversationId, actor.organizationId, actor.id, access.clientOnly ? "client" : "member", visibility, input.body, input.parentId ?? null,
-        JSON.stringify(mentions), JSON.stringify(taskRefs), approval ? JSON.stringify(approval) : null]);
+        JSON.stringify(mentions), JSON.stringify(taskRefs), approval ? JSON.stringify(approval) : null, JSON.stringify(attachments)]);
     await pool.query("update conversations set last_message_at=now() where id=$1", [conversationId]);
     await markRead(actor, conversationId);
     const [message] = await decorate(actor, (await pool.query(`select ${messageColumns} from messages m left join users u on u.id=m.author_id where m.id=$1`, [messageId])).rows, access.clientOnly);
     const people = await audience(pool, conversation, visibility as "internal" | "client");
     emit?.(people.filter(userId => userId !== actor.id), "conversation:message", { conversationId, message });
-    notifyAfterMessage(pool, { conversation, actor, messageId, body: input.body, visibility: visibility as "internal" | "client", mentions, fromClient: access.clientOnly, audience: people }).catch(() => undefined);
+    notifyAfterMessage(pool, { conversation, actor, messageId, parentId: input.parentId ?? null, body: input.body || attachments.map(file => `📎 ${file.name}`).join("\n"), visibility: visibility as "internal" | "client", mentions, fromClient: access.clientOnly, audience: people }).catch(() => undefined);
     return message;
   }
 

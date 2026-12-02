@@ -130,4 +130,24 @@ if (!process.env.CONVERSATIONS_TEST_DATABASE_URL) {
     await assert.rejects(service.post(owner, dm.id, { body: 'x', visibility: 'client' }), { code: 'CLIENT_NOT_ALLOWED' });
     assert.equal((await service.list(ana)).directs[0].unread, 1);
   });
+
+  test('messages can carry files; only allowed types, within the size budget, and hidden once deleted', async () => {
+    const uploaded = [];
+    const withFiles = createConversations(pool, async data => { uploaded.push(data); return { url: `https://res.cloudinary.com/demo/messages/${uploaded.length}` }; });
+    const site = await withFiles.forContext(owner, { projectId: 'site' });
+    const pdf = 'data:application/pdf;base64,' + Buffer.from('%PDF-1.4 proposta').toString('base64');
+    const message = await withFiles.post(owner, site.id, { attachments: [{ data: pdf, name: 'proposta.pdf' }], visibility: 'client' }, emit);
+    assert.equal(message.body, '', 'a message can be only a file');
+    assert.deepEqual(message.attachments, [{ name: 'proposta.pdf', url: 'https://res.cloudinary.com/demo/messages/1', type: 'application/pdf', size: 17 }]);
+    assert.equal((await withFiles.page(portal, site.id, {})).messages.find(m => m.id === message.id).attachments[0].name, 'proposta.pdf', 'the client sees files on client messages');
+
+    await assert.rejects(withFiles.post(owner, site.id, { body: '' }), { code: 'EMPTY_MESSAGE' });
+    await assert.rejects(withFiles.post(owner, site.id, { attachments: [{ data: 'data:text/html;base64,PHNjcmlwdD4=', name: 'x.html' }] }), { code: 'INVALID_MESSAGE' });
+    const big = 'data:image/png;base64,' + 'A'.repeat(Math.ceil(7.2 * 1024 * 1024 * 4 / 3));
+    await assert.rejects(withFiles.post(owner, site.id, { attachments: [{ data: big, name: 'big.png' }] }), { code: 'FILES_TOO_LARGE' });
+    assert.equal(uploaded.length, 1, 'refused messages upload nothing');
+
+    await withFiles.remove(owner, message.id);
+    assert.deepEqual((await withFiles.page(owner, site.id, {})).messages.find(m => m.id === message.id).attachments, []);
+  });
 }
