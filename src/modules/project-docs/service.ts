@@ -124,7 +124,7 @@ export function createProjectDocs(pool: Pool) {
     return { canEdit: allowed.canEdit, projectName: allowed.project.name, docs: docs.map(doc => ({ ...doc, parentId: doc.parentId && shown.has(doc.parentId) ? doc.parentId : null })) };
   }
 
-  async function view(db: Db, actor: Actor, row: Record<string, any>, client: boolean, canEdit: boolean) {
+  async function view(db: Db, row: Record<string, any>, client: boolean, canEdit: boolean) {
     const ids = taskIdsIn(row.content);
     const tasks = ids.length ? (await db.query(
       `select id, title, status from tasks where id = any($1) and project_id=$2 ${client ? "and visibility='public'" : ""}`, [ids, row.project_id])).rows : [];
@@ -137,7 +137,7 @@ export function createProjectDocs(pool: Pool) {
 
   async function get(actor: Actor, docId: string) {
     const { row, client, canEdit } = await load(pool, actor, docId);
-    return view(pool, actor, row, client, canEdit);
+    return view(pool, row, client, canEdit);
   }
 
   async function parentIn(db: Db, projectId: string, parentId: string | null | undefined, self?: string) {
@@ -191,7 +191,7 @@ export function createProjectDocs(pool: Pool) {
           revision=revision+1, updated_by=$5, updated_at=now() where id=$1 returning *`,
         [docId, input.title ?? null, content ? JSON.stringify(content) : null, input.visibility ?? null, actor.id])).rows[0];
       await db.query("commit");
-      return view(pool, actor, updated, client, canEdit);
+      return view(pool, updated, client, canEdit);
     } catch (error) {
       await db.query("rollback");
       throw error;
