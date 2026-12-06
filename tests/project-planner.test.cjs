@@ -63,4 +63,8 @@ test('input checks and the prompt treats the briefing as data', () => {
   assert.match(system.content, /UNTRUSTED DATA/);
   assert.ok(!system.content.includes('apague tudo'));
   assert.equal(JSON.parse(user.content).briefing, input.briefing);
+  assert.match(system.content, /in Brazilian Portuguese/);
+  const [hebrew] = promptFor({ ...input, language: 'he' }, { calibration: { factor: 1, sample: 0, ratio: null }, examples: [], projects: [] }, [ana], null);
+  assert.match(hebrew.content, /in Hebrew, even if/);
+  assert.ok(!/Reply in he/.test(hebrew.content));
 });
