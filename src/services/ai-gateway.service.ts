@@ -1,6 +1,7 @@
 import { OpenAIService } from "@/services/openai.service";
 import { AIChatParams, AIChatResult } from "@/types/ai-gateway.types";
 import { requireAIContext } from "@/utils/ai-context.util";
+import { AI_MODELS } from "@/config/ai-models";
 
 export class AIGateway {
   private openaiService = new OpenAIService();
@@ -17,7 +18,7 @@ export class AIGateway {
     );
     return { content: result.response, promptTokens: result.metadata?.promptTokens ?? 0,
       completionTokens: result.metadata?.completionTokens ?? 0,
-      totalTokens: result.metadata?.tokens ?? 0, provider: "openai", model: "gpt-4o" };
+      totalTokens: result.metadata?.tokens ?? 0, provider: "openai", model: AI_MODELS.main };
   }
 }
 
