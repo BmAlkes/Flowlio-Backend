@@ -13,6 +13,12 @@ import { env } from "@/utils/env.util";
 import { notifySuperAdmins } from "@/utils/superadmin-notification.util";
 import axios from "axios";
 
+/**
+ * Demo orders switch plans without any payment. They are for local development
+ * only and must never be reachable in production.
+ */
+const demoPaymentsAllowed = () => process.env.ALLOW_DEMO_PAYMENTS === "true";
+
 interface CreateUpgradeOrderRequest {
   newPlanId: string;
   demoMode?: boolean;
@@ -240,8 +246,19 @@ export const createUpgradeOrder = async (
     const finalAmount = Math.max(0, proratedAmount);
     const currency = (newPlan[0].currency as string) || "USD";
 
-    // Check if demo mode is requested or PayPal credentials are not configured
-    if (demoMode || !env.PAYPAL_CLIENT_ID || !env.PAYPAL_CLIENT_SECRET) {
+    const paypalConfigured = !!env.PAYPAL_CLIENT_ID && !!env.PAYPAL_CLIENT_SECRET;
+    if (!demoPaymentsAllowed() && (demoMode || !paypalConfigured)) {
+      res.status(paypalConfigured ? 400 : 503).json({
+        success: false,
+        message: paypalConfigured
+          ? "Demo payments are not available"
+          : "Payments are not configured",
+      });
+      return;
+    }
+
+    // Demo orders only exist where ALLOW_DEMO_PAYMENTS=true (local development)
+    if (demoMode || !paypalConfigured) {
       logger.warn("Using demo mode for upgrade order", {
         demoMode,
         hasCredentials: !!env.PAYPAL_CLIENT_ID,
@@ -449,7 +466,15 @@ export const captureUpgradeOrder = async (
 
     const organizationId = userOrg[0].organization.id;
 
-    // Handle demo mode
+    if (orderId.startsWith("demo_upgrade_") && !demoPaymentsAllowed()) {
+      res.status(400).json({
+        success: false,
+        message: "Demo payments are not available",
+      });
+      return;
+    }
+
+    // Handle demo mode (local development only, see demoPaymentsAllowed)
     if (orderId.startsWith("demo_upgrade_")) {
       logger.info("Demo upgrade order captured:", orderId);
 

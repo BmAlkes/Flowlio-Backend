@@ -266,3 +266,25 @@ export const requireOrganizationAccess = (
     });
   }
 };
+
+/**
+ * The agency's own people: members, managers, owners and the Flowlio team.
+ * Viewers and client-portal users share the agency's organizationId but must
+ * never reach internal data such as the CRM (leads, interactions).
+ */
+export const requireStaffMember = (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  const role = req.user?.role;
+  if (!req.user) {
+    res.status(401).json({ error: "Unauthorized", message: "Authentication required" });
+    return;
+  }
+  if (role !== USER_ROLES.USER && role !== USER_ROLES.SUB_ADMIN && role !== USER_ROLES.SUPER_ADMIN) {
+    res.status(403).json({ error: "Forbidden", message: "Access Denied" });
+    return;
+  }
+  next();
+};

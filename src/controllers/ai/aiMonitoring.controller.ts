@@ -9,13 +9,17 @@ import {
 } from "@/schema/schema";
 import { eq, and, gte, isNull, sql, or, desc } from "drizzle-orm";
 
+const isPlatformStaff = (req: { user?: { role?: string } }) =>
+  req.user?.role === "superadmin" || req.user?.role === "subadmin";
+
 // ==================== GET /api/ai/usage ====================
 
 export const getUsage = async (req: any, res: Response): Promise<void> => {
   try {
+    // Only the Flowlio team may look at another organization; everyone else sees their own.
     const orgId = (
-      req.user?.isSuperAdmin === true || !req.user?.organizationId
-        ? (req.query.orgId as string)
+      isPlatformStaff(req)
+        ? (req.query.orgId as string) || req.user?.organizationId
         : req.user?.organizationId
     ) as string | undefined;
 
@@ -170,9 +174,10 @@ export const getUsage = async (req: any, res: Response): Promise<void> => {
 
 export const getLimits = async (req: any, res: Response): Promise<void> => {
   try {
+    // Only the Flowlio team may look at another organization; everyone else sees their own.
     const orgId = (
-      req.user?.isSuperAdmin === true || !req.user?.organizationId
-        ? (req.query.orgId as string)
+      isPlatformStaff(req)
+        ? (req.query.orgId as string) || req.user?.organizationId
         : req.user?.organizationId
     ) as string | undefined;
 

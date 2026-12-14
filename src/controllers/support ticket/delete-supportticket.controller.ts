@@ -50,8 +50,13 @@ export const deleteSupportTicket = async (
       return;
     }
 
-    // Check permissions
-    if (user.role === "user" && existingTicket.submittedby !== user.id) {
+    // Check permissions: only the super admin and sub-admins have wider rights;
+    // every other role (user, viewer, client, ...) may only act on its own tickets.
+    if (
+      user.role !== "superadmin" &&
+      user.role !== "subadmin" &&
+      existingTicket.submittedby !== user.id
+    ) {
       res.status(status.FORBIDDEN).json({
         success: false,
         message: "You don't have permission to delete this ticket",

@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { supportTicketMessages, supportTickets } from "../../schema/schema";
 import status from "http-status";
 import crypto from "crypto";
+import { findAccessibleTicket } from "./ticket-access";
 
 export const createTicketMessage = async (
   req: Request,
@@ -27,6 +28,14 @@ export const createTicketMessage = async (
       res.status(status.BAD_REQUEST).json({
         success: false,
         message: "Message content is required",
+      });
+      return;
+    }
+
+    if (!(await findAccessibleTicket(ticketId, user))) {
+      res.status(status.NOT_FOUND).json({
+        success: false,
+        message: "Support ticket not found",
       });
       return;
     }

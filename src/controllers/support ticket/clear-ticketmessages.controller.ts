@@ -4,6 +4,7 @@ import { logger } from "@/utils/logger.util";
 import { eq } from "drizzle-orm";
 import { supportTicketMessages } from "../../schema/schema";
 import status from "http-status";
+import { findAccessibleTicket } from "./ticket-access";
 
 export const clearTicketMessages = async (
   req: Request,
@@ -31,6 +32,14 @@ export const clearTicketMessages = async (
        res.status(status.FORBIDDEN).json({
         success: false,
         message: "You are not authorized to clear this chat",
+      });
+      return;
+    }
+
+    if (!(await findAccessibleTicket(ticketId, user))) {
+      res.status(status.NOT_FOUND).json({
+        success: false,
+        message: "Support ticket not found",
       });
       return;
     }

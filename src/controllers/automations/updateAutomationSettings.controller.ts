@@ -4,9 +4,10 @@ import { automationSettings } from "@/schema/schema";
 import { eq, and } from "drizzle-orm";
 import { z } from "zod";
 import { logger } from "@/utils/logger.util";
+import { resolveAutomationOrg } from "@/modules/automations/automation-org";
 
 const schema = z.object({
-  organizationId: z.string().min(1),
+  organizationId: z.string().min(1).optional(),
   enabled: z.boolean().optional(),
   scheduleHourUtc: z.number().int().min(0).max(23).nullable().optional(),
 });
@@ -20,7 +21,17 @@ export const updateAutomationSettings = async (req: Request, res: Response): Pro
       return;
     }
 
-    const { organizationId, enabled, scheduleHourUtc } = bodyResult.data;
+    const { enabled, scheduleHourUtc } = bodyResult.data;
+    const scope = resolveAutomationOrg(req, bodyResult.data.organizationId);
+    if (!scope.allowed) {
+      res.status(403).json({ success: false, message: "You can only manage your own organization's automations" });
+      return;
+    }
+    const organizationId = scope.organizationId ?? req.user?.organizationId;
+    if (!organizationId) {
+      res.status(400).json({ success: false, message: "organizationId is required" });
+      return;
+    }
 
     if (enabled === undefined && scheduleHourUtc === undefined) {
       res.status(400).json({ success: false, message: "Provide at least one of: enabled, scheduleHourUtc" });

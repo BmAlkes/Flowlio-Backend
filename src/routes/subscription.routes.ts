@@ -16,11 +16,9 @@ router.get(
 
 router.get("/plans", subscriptionController.getAvailablePlans);
 
-router.put(
-  "/update-plan",
-  isAuthenticated,
-  subscriptionController.updateSubscriptionPlan
-);
+// There is deliberately no route that changes the plan without payment: paid
+// plans go through /upgrade (PayPal), free plans through /activate-free and
+// trials through /start-trial.
 
 router.post(
   "/cancel",
