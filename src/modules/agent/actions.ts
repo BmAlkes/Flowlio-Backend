@@ -51,6 +51,11 @@ export async function execute(c:PoolClient,a:Actor,actions:Action[],context:Cont
    const row=await ownEvent(c,a,context,action.eventId);
    await c.query("update calendar_events set date=($2::date::timestamp at time zone $3) at time zone 'UTC',start_hour=$4,end_hour=$5,updated_at=now() where id=$1",[row.id,action.date,tz,action.startHour,action.endHour]);
    resourceId=row.id;title=row.title;href='/dashboard/calender';effects.updatedEvents.push(row.id);
+  }else if(action.type==='update_event'){
+   // Title and description only: the day and hours move with reschedule_event.
+   const row=await ownEvent(c,a,context,action.eventId);
+   await c.query('update calendar_events set title=$2,description=$3,updated_at=now() where id=$1',[row.id,action.title,action.description||null]);
+   resourceId=row.id;title=action.title;href='/dashboard/calender';effects.updatedEvents.push(row.id);
   }else if(action.type==='delete_event'){
    // Only the person's own events can be found, so only those can be deleted.
    const row=await ownEvent(c,a,context,action.eventId);

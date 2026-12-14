@@ -24,6 +24,7 @@ export const actionInput=z.discriminatedUnion('type',[
  z.object({type:z.literal('log_time'),taskId:id,date,minutes:z.number().int().min(1).max(1440),description:z.string().trim().max(500)}).strict(),
  z.object({type:z.literal('reschedule_event'),eventId:id,date,startHour:hour,endHour:hour}).strict(),
  z.object({type:z.literal('delete_event'),eventId:id}).strict(),
+ z.object({type:z.literal('update_event'),eventId:id,title:z.string().trim().min(1).max(160),description:z.string().max(2000)}).strict(),
  z.object({type:z.literal('create_project'),name:z.string().trim().min(1).max(160),description:z.string().max(4000),clientId:id.nullable(),startDate:date.nullable(),endDate:date.nullable()}).strict(),
  z.object({type:z.literal('add_client_note'),clientId:id,interactionType:z.enum(['note','call','email','meeting']),content:z.string().trim().min(1).max(4000)}).strict(),
  z.object({type:z.literal('message_client'),clientId:id,subject:z.string().trim().min(1).max(160),message:z.string().trim().min(1).max(4000)}).strict(),
@@ -40,7 +41,7 @@ export type Context={sources:Source[];members:{id:string;name:string}[];limits:s
 export const outputInput=z.object({answer:z.string().min(1).max(16000),citations:z.array(z.string().max(160)).max(30),actions:z.array(actionInput).max(12),missing:z.array(z.string().max(300)).max(15)}).strict();
 export const applyInput=z.object({selected:z.array(z.number().int().min(0).max(11)).min(1).max(12),confirm:z.literal(true),shareWithClient:z.boolean().default(false),edits:z.record(z.string(),actionInput).default({}),timeZone:z.string().min(1).max(64).regex(/^[A-Za-z0-9_+\-/]+$/).default('UTC')}).strict().refine(v=>new Set(v.selected).size===v.selected.length);
 export function authorize(a:Actor){if(!a.organizationId||!['user','operator','viewer','subadmin','superadmin'].includes(a.role))throw new AgentError(403,'AGENT_INTERNAL_ONLY');}
-export function capabilities(a:Actor){authorize(a);return[...(canPerform(a,'create')?['create_task']:[]),...(canPerform(a,'update')?['plan_task','set_task_status']:[]),...(canPerform(a,'track')?['log_time']:[]),...(canPerform(a,'create')?['create_project']:[]),'create_event','reschedule_event','delete_event',...(canManageClients(a)?['followup','client_request','create_lead','add_client_note','message_client']:[])];}
+export function capabilities(a:Actor){authorize(a);return[...(canPerform(a,'create')?['create_task']:[]),...(canPerform(a,'update')?['plan_task','set_task_status']:[]),...(canPerform(a,'track')?['log_time']:[]),...(canPerform(a,'create')?['create_project']:[]),'create_event','reschedule_event','update_event','delete_event',...(canManageClients(a)?['followup','client_request','create_lead','add_client_note','message_client']:[])];}
 export function validateOutput(raw:unknown,context:Context){
  const parsed=outputInput.safeParse(raw);if(!parsed.success)throw new AgentError(502,'INVALID_AI_OUTPUT');const result=parsed.data;
  const keys=new Set(context.sources.map(v=>v.key));

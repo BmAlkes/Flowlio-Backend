@@ -30,6 +30,7 @@ test('answers read naturally on WhatsApp and actions are summarized with record 
  const more=[...sources,{key:'calendar:e',kind:'calendar',id:'e',title:'Dentist'},{key:'client:c',kind:'client',id:'c',title:'Acme'}];
  assert.equal(describe({type:'reschedule_event',eventId:'e',date:'2026-11-12',startHour:8,endHour:9},more,'pt'),'🔁 Remarcar Dentist → 2026-11-12 08:00–09:00');
  assert.equal(describe({type:'delete_event',eventId:'e'},more,'en'),'🗑 Cancel event: Dentist');
+ assert.equal(describe({type:'update_event',eventId:'e',title:'Dentist',description:'Bring the X-rays.'},more,'pt'),'✏️ Atualizar evento: Dentist\nBring the X-rays.');
  assert.equal(describe({type:'create_project',name:'New site',description:'',clientId:'c',startDate:null,endDate:null},more,'es'),'📁 Nuevo proyecto: New site · Acme');
  assert.equal(describe({type:'add_client_note',clientId:'c',interactionType:'call',content:'Agreed on scope'},more,'pt'),'🗒 Ligação em Acme: Agreed on scope');
  assert.equal(describe({type:'message_client',clientId:'c',subject:'Update',message:'All done.'},more,'en'),'✉️ Message to Acme\n*Update*\n\nAll done.');

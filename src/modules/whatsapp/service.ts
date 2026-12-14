@@ -67,6 +67,7 @@ export function describe(action:Action,sources:Source[],language:string){
   case 'followup':return fill(t.followup,{title:title('client',action.clientId),date:action.date.slice(0,10)});
   case 'client_request':return action.title;
   case 'reschedule_event':return fill(t.reschedule,{title:title('calendar',action.eventId),date:action.date,start:hour(action.startHour),end:hour(action.endHour)});
+  case 'update_event':return fill(t.updateEvent,{title:action.title,description:action.description.length>300?action.description.slice(0,300)+'…':action.description});
   case 'delete_event':return fill(t.cancelEvent,{title:title('calendar',action.eventId)});
   case 'create_project':{const client=action.clientId?title('client',action.clientId):'';return fill(t.project,{name:action.name,client:client?` · ${client}`:''});}
   case 'add_client_note':return fill(t.note,{type:t.interactions[action.interactionType]??action.interactionType,title:title('client',action.clientId),content:action.content.length>300?action.content.slice(0,300)+'…':action.content});

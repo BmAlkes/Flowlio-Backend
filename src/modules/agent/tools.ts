@@ -4,6 +4,7 @@ import { canManageClients,canViewProjectFinancials,type Actor } from '../../secu
 import { clientCols,clientHref,makeSources,projectCols,projectHref,projectVisible,requireMember,taskCols,taskVisible } from './context';
 import { AgentError,type Context,type Source } from './policy';
 import { calendarDate } from '../capacity/calculation';
+import { findFreeWindows } from './free-slots';
 
 // Read-only query tools. Each one applies the same organization, role and visibility predicates as
 // the preloaded context, so the model can never see more than the signed-in user can.
@@ -20,6 +21,7 @@ const schemas={
  list_clients:z.object({type:z.enum(['lead','client']).optional(),status:text.optional(),follow_up_due:z.boolean().optional(),query:text.optional(),limit}).strict(),
  list_invoices:z.object({status:z.enum(['draft','sent','paid','overdue','cancelled']).optional(),client_id:id.optional(),limit}).strict(),
  list_calendar_events:z.object({from:day.optional(),to:day.optional(),query:text.optional(),limit}).strict(),
+ find_free_slots:z.object({from:day.optional(),to:day.optional(),duration_hours:z.number().int().min(1).max(8).default(1),day_start_hour:z.number().int().min(0).max(23).default(9),day_end_hour:z.number().int().min(1).max(24).default(18),include_weekends:z.boolean().default(false),limit}).strict().refine(v=>v.day_end_hour>v.day_start_hour,{message:'day_end_hour must be after day_start_hour'}),
  list_time_entries:z.object({from:day.optional(),to:day.optional(),project_id:id.optional(),limit}).strict(),
  list_milestones:z.object({project_id:id.optional(),overdue:z.boolean().optional(),due_within_days:z.number().int().min(0).max(90).optional(),limit}).strict(),
  list_proposals:z.object({status:z.enum(['pending','approved','rejected']).optional(),client_id:id.optional(),limit}).strict(),
@@ -35,6 +37,7 @@ const definitions:Record<ToolName,ReturnType<typeof fn>>={
  list_clients:fn('list_clients','List clients and leads (managers only). Reports total_matching.',{type:{type:'string',enum:['lead','client']},status:{type:'string'},follow_up_due:{type:'boolean',description:'Only records whose follow-up date has arrived.'},query:{type:'string',description:'Name contains.'},...limitProp}),
  list_invoices:fn('list_invoices','List invoices (owners and admins only). overdue means sent past the due date. Reports total_matching.',{status:{type:'string',enum:['draft','sent','paid','overdue','cancelled']},client_id:{type:'string'},...limitProp}),
  list_calendar_events:fn('list_calendar_events',"The user's own calendar events (meetings, appointments, personal), earliest first, with local day and whole start/end hours. Defaults to today through the next 14 days. Use it for agenda, schedule, availability or \"what do I have\" questions. Reports total_matching.",{from:{type:'string',description:'First day, YYYY-MM-DD.'},to:{type:'string',description:'Last day, YYYY-MM-DD.'},query:{type:'string',description:'Title contains.'},...limitProp}),
+ find_free_slots:fn('find_free_slots',"Free windows in the user's own calendar (Flowlio events, including those synced from Google Calendar), worked out from the events, in whole local hours. Use it whenever the user asks when they are free, for a good time for a meeting, or to suggest a slot. Only offers future hours inside working hours, weekdays unless include_weekends. Defaults: from today, 7 days, 09:00-18:00, at least 1 hour. It does not know other people's calendars.",{from:{type:'string',description:'First day, YYYY-MM-DD.'},to:{type:'string',description:'Last day, YYYY-MM-DD (at most 31 days).'},duration_hours:{type:'integer',minimum:1,maximum:8,description:'Shortest window needed, in hours.'},day_start_hour:{type:'integer',minimum:0,maximum:23,description:'Working day start hour (default 9).'},day_end_hour:{type:'integer',minimum:1,maximum:24,description:'Working day end hour, exclusive (default 18).'},include_weekends:{type:'boolean'},...limitProp}),
  list_time_entries:fn('list_time_entries',"Time the user tracked, newest first, with minutes and the project/task. Defaults to the last 7 days. Reports total_matching and total_minutes.",{from:{type:'string',description:'First day, YYYY-MM-DD.'},to:{type:'string',description:'Last day, YYYY-MM-DD.'},project_id:{type:'string'},...limitProp}),
  list_milestones:fn('list_milestones','Project milestones the user can see, soonest due first. Reports total_matching.',{project_id:{type:'string'},overdue:{type:'boolean',description:'Only unfinished milestones whose due date has passed.'},due_within_days:{type:'integer',minimum:0,maximum:90,description:'Unfinished milestones due from today within N days.'},...limitProp}),
  list_proposals:fn('list_proposals','List sales proposals (managers only), newest first. Reports total_matching.',{status:{type:'string',enum:['pending','approved','rejected']},client_id:{type:'string'},...limitProp}),
@@ -46,7 +49,7 @@ const hidden=new Set(['created_by','visibility','updated_at','parent_id','start_
 const view=(s:Source)=>({key:s.key,title:s.title,...Object.fromEntries(Object.entries(s.data).filter(([k])=>!hidden.has(k)).map(([k,v])=>[k,typeof v==='string'&&v.length>300?v.slice(0,300)+'…':v]))});
 
 export function toolNamesFor(a:Actor):ToolName[]{
- return['get_overview_counts','list_projects','list_tasks','list_calendar_events','list_time_entries','list_milestones',...(canManageClients(a)?['list_clients' as const,'list_proposals' as const]:[]),...(canViewProjectFinancials(a)?['list_invoices' as const]:[])];
+ return['get_overview_counts','list_projects','list_tasks','list_calendar_events','find_free_slots','list_time_entries','list_milestones',...(canManageClients(a)?['list_clients' as const,'list_proposals' as const]:[]),...(canViewProjectFinancials(a)?['list_invoices' as const]:[])];
 }
 
 export function createToolbox(pool:Pool,a:Actor,context:Context):Toolbox{
@@ -98,11 +101,22 @@ export function createToolbox(pool:Pool,a:Actor,context:Context):Toolbox{
   }
   return{summary};
  }
+ // Free windows come from the person's own events in their time zone; they are computed, not records, so nothing is added to the sources.
+ async function freeSlots(args:{from?:string;to?:string;duration_hours:number;day_start_hour:number;day_end_hour:number;include_weekends:boolean;limit:number}){
+  const now=(await pool.query("with z as (select coalesce((select z.name from users u join pg_timezone_names z on z.name=u.timezone where u.id=$1),'UTC') tz) select tz,to_char((now() at time zone tz)::date,'YYYY-MM-DD') today,extract(hour from now() at time zone tz)::int hour from z",[a.id])).rows[0];
+  const from=args.from??now.today;
+  const plus=(d:string,n:number)=>{const v=new Date(d+'T00:00:00Z');v.setUTCDate(v.getUTCDate()+n);return v.toISOString().slice(0,10);};
+  const to=args.to&&args.to>=from?(args.to>plus(from,30)?plus(from,30):args.to):plus(from,6);
+  const events=(await pool.query("select to_char(((e.date at time zone 'UTC') at time zone $3)::date,'YYYY-MM-DD') date,e.start_hour,e.end_hour from calendar_events e where e.organization_id=$1 and e.user_id=$2 and ((e.date at time zone 'UTC') at time zone $3)::date between $4::date and $5::date",[org,a.id,now.tz,from,to])).rows;
+  const{windows,truncated}=findFreeWindows(events,{from,to,durationHours:args.duration_hours,dayStartHour:args.day_start_hour,dayEndHour:args.day_end_hour,includeWeekends:args.include_weekends,today:now.today,currentHour:now.hour,limit:args.limit});
+  return{time_zone:now.tz,from,to,working_hours:`${args.day_start_hour}:00-${args.day_end_hour}:00`,duration_hours:args.duration_hours,busy_events_considered:events.length,free_windows:windows,truncated};
+ }
  async function execute(name:string,args:unknown){
   if(!allowed.has(name))return{error:'UNKNOWN_TOOL'};
   const parsed=schemas[name as ToolName].safeParse(args??{});
   if(!parsed.success)return{error:'INVALID_ARGUMENTS',details:parsed.error.issues.slice(0,3).map(i=>`${i.path.join('.')||'arguments'}: ${i.message}`)};
   await requireMember(pool,a);
+  if(name==='find_free_slots')return freeSlots(parsed.data as any);
   const out=await query(name as ToolName,parsed.data);
   const fresh:Source[]=[];
   if('summary' in out)fresh.push({key:'summary:overview',kind:'summary',id:'overview',title:'Organization totals',href:'/dashboard',data:out.summary as Record<string,unknown>});
