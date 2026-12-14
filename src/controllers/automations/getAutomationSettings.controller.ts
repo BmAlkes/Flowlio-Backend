@@ -3,6 +3,7 @@ import { database } from "@/configs/connection.config";
 import { automationSettings } from "@/schema/schema";
 import { eq } from "drizzle-orm";
 import { logger } from "@/utils/logger.util";
+import { resolveAutomationOrg } from "@/modules/automations/automation-org";
 
 const ALL_AUTOMATION_KEYS = [
   "task-overdue",
@@ -20,7 +21,12 @@ const ALL_AUTOMATION_KEYS = [
 
 export const getAutomationSettings = async (req: Request, res: Response): Promise<void> => {
   try {
-    const organizationId = (req.query.organizationId as string) || req.user?.organizationId;
+    const scope = resolveAutomationOrg(req, req.query.organizationId);
+    if (!scope.allowed) {
+      res.status(403).json({ success: false, message: "You can only manage your own organization's automations" });
+      return;
+    }
+    const organizationId = scope.organizationId ?? req.user?.organizationId;
     if (!organizationId) {
       res.status(400).json({ success: false, message: "organizationId is required" });
       return;

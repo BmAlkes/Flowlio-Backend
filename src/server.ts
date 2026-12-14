@@ -139,7 +139,6 @@ app.use(helmet());
 io.on("connection", registerEvents);
 app.use(express.static("public"));
 app.use(assignSocketToReqIO(io));
-app.use(express.static("dist"));
 app.use("/api/signup-feedback", signupFeedbackRoutes);
 app.use(cors(corsOptions));
 app.use(cookieParser());

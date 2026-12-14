@@ -156,7 +156,7 @@ export const uploadManualProposal = async (
     // Upload file to Cloudinary
     let uploadResult;
     try {
-      uploadResult = await uploadToCloudinary(file.path, `proposals/${organizationId}`);
+      uploadResult = await uploadToCloudinary(file, `proposals/${organizationId}`);
       
       // Clean up the local file after upload
       if (fs.existsSync(file.path)) {

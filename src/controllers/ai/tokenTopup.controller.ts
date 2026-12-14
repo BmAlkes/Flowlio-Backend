@@ -13,6 +13,28 @@ import {
 } from "@/utils/aiTokenLimit.util";
 import status from "http-status";
 
+type TokenPackage = NonNullable<ReturnType<typeof getTokenPackageById>>;
+
+/** True when a PayPal purchase unit is our order for this organization and package. */
+export function orderMatchesPackage(
+  unit: { custom_id?: string; amount?: { value?: string; currency_code?: string } } | undefined,
+  orgId: string,
+  pkg: TokenPackage
+): boolean {
+  let tag: { orgId?: unknown; packageId?: unknown } = {};
+  try {
+    tag = JSON.parse(unit?.custom_id || "{}");
+  } catch {
+    return false;
+  }
+  return (
+    tag.orgId === orgId &&
+    tag.packageId === pkg.id &&
+    Math.abs(Number(unit?.amount?.value) - Number(pkg.price)) < 0.01 &&
+    String(unit?.amount?.currency_code || "").toUpperCase() === String(pkg.currency).toUpperCase()
+  );
+}
+
 export const getTokenPackages = (_req: Request, res: Response): void => {
   res.json({ success: true, data: TOKEN_PACKAGES });
 };
@@ -117,6 +139,20 @@ export const confirmAITokenPurchase = async (
 
     const accessToken = await getPayPalAccessToken();
     const baseURL = getPayPalBaseURL();
+
+    // Check the order before capturing it: it must be for this organization and
+    // this package (custom_id, set when we created it) at the package's price.
+    const orderResponse = await axios.get(`${baseURL}/v2/checkout/orders/${encodeURIComponent(orderId)}`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!orderMatchesPackage(orderResponse.data?.purchase_units?.[0], orgId, pkg)) {
+      logger.warn("AI token order does not match the package or organization", { orderId, orgId, packageId });
+      res.status(status.BAD_REQUEST).json({
+        success: false,
+        message: "This payment does not match the selected package",
+      });
+      return;
+    }
 
     const captureResponse = await axios.post(
       `${baseURL}/v2/checkout/orders/${orderId}/capture`,

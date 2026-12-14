@@ -9,7 +9,7 @@ import {
   subscriptions,
   users,
 } from "@/schema/schema";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import crypto from "crypto";
 import { notifySuperAdmins } from "@/utils/superadmin-notification.util";
 import {
@@ -279,6 +279,8 @@ export const capturePayPalOrder = async (
     let captureId = "";
     let captureAmount = "";
     let captureCurrency = "USD";
+    // The plan this payment is for, as recorded on the PayPal order itself.
+    let paidPlanId = "";
 
     // DEMO MODE COMMENTED OUT FOR PRODUCTION - Only real PayPal payments allowed
     // Handle demo mode - skip all PayPal API calls
@@ -329,6 +331,57 @@ export const capturePayPalOrder = async (
       );
 
       let orderStatus = orderDetailsResponse.data?.status;
+
+      // Bind the payment to what was actually paid: the plan comes from the
+      // order (reference_id, set when the order was created), its amount and
+      // currency must match that plan's price, and an order can be used once.
+      const orderUnit = orderDetailsResponse.data?.purchase_units?.[0];
+      paidPlanId = typeof orderUnit?.reference_id === "string" ? orderUnit.reference_id : "";
+      if (!paidPlanId || (planId && planId !== paidPlanId)) {
+        res.status(400).json({
+          success: false,
+          message: "This payment does not match the selected plan",
+          code: "PAYMENT_PLAN_MISMATCH",
+        });
+        return;
+      }
+      const paidPlan = await database.query.subscriptionPlans.findFirst({
+        where: (plans, { eq }) => eq(plans.id, paidPlanId),
+        columns: { price: true, currency: true },
+      });
+      const orderValue = Number(orderUnit?.amount?.value);
+      const orderCurrency = String(orderUnit?.amount?.currency_code || "").toUpperCase();
+      if (
+        !paidPlan ||
+        !Number.isFinite(orderValue) ||
+        Math.abs(orderValue - Number(paidPlan.price)) > 0.009 ||
+        (paidPlan.currency && orderCurrency !== String(paidPlan.currency).toUpperCase())
+      ) {
+        logger.warn("PayPal order amount does not match plan price", {
+          orderId,
+          paidPlanId,
+          orderValue,
+          orderCurrency,
+        });
+        res.status(400).json({
+          success: false,
+          message: "Payment amount does not match plan price",
+          code: "PAYMENT_AMOUNT_MISMATCH",
+        });
+        return;
+      }
+      const alreadyUsed = await database.query.subscriptions.findFirst({
+        where: sql`${subscriptions.metadata}->>'paypalOrderId' = ${orderId}`,
+        columns: { id: true },
+      });
+      if (alreadyUsed) {
+        res.status(409).json({
+          success: false,
+          message: "This payment has already been used",
+          code: "PAYMENT_ALREADY_USED",
+        });
+        return;
+      }
       logger.info(
         `PayPal order status check: ${orderId}, status: ${orderStatus}`
       );
@@ -706,8 +759,8 @@ export const capturePayPalOrder = async (
 
         const finalOrganizationName =
           organizationName || pendingData?.organizationName;
-        const finalPlanId =
-          planId || userData.selectedPlanId || pendingData?.planId;
+        // Never trust a plan id from the request or profile: use the paid one.
+        const finalPlanId = paidPlanId;
         const finalOrganizationWebsite =
           organizationWebsite || pendingData?.organizationWebsite;
         const finalOrganizationIndustry =

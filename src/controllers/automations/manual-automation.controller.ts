@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import type { AutomationResult } from "@/utils/automationRun.util";
 import { runManualAutomation } from "@/modules/automations/run-manual-automation";
 import { logger } from "@/utils/logger.util";
+import { resolveAutomationOrg } from "@/modules/automations/automation-org";
 
 interface ManualAutomation<T extends AutomationResult> {
   key: string;
@@ -14,7 +15,12 @@ interface ManualAutomation<T extends AutomationResult> {
 export function createManualAutomationController<T extends AutomationResult>(definition: ManualAutomation<T>) {
   return async (req: Request, res: Response): Promise<void> => {
     try {
-      const organizationId = (req.body?.organizationId as string)?.trim() || undefined;
+      const scope = resolveAutomationOrg(req, req.body?.organizationId);
+      if (!scope.allowed) {
+        res.status(403).json({ success: false, message: "You can only manage your own organization's automations" });
+        return;
+      }
+      const organizationId = scope.organizationId;
       const isSuperAdmin = !!req.user?.isSuperAdmin;
       logger.info(definition.logStart, { organizationId, isSuperAdmin });
       if (!organizationId && !isSuperAdmin) {

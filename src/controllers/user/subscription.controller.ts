@@ -540,6 +540,10 @@ export const cancelSubscription = async (
   }
 };
 
+/**
+ * Not mounted on any route: it activates any plan without payment.
+ * Kept only for reference; do not expose it again.
+ */
 export const updateSubscriptionPlan = async (
   req: Request,
   res: Response

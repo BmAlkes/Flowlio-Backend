@@ -1,6 +1,6 @@
 import express from "express";
 import { isAuthenticated } from "@/middlewares/auth.middleware";
-import { requireOrgOwnerAccess } from "@/middlewares/role.middleware";
+import { requireOrgOwnerAccess, requireStaffMember } from "@/middlewares/role.middleware";
 
 // Phase 1 — lead CRUD
 import { createLead } from "@/controllers/organization/leads/createLead.controller";
@@ -37,7 +37,8 @@ import { updateLeadFollowUp, getPendingFollowUps, getFollowUpsDashboard } from "
 
 const router = express.Router();
 
-const auth = [isAuthenticated];
+// Viewers and client-portal users must not reach the agency's CRM.
+const auth = [isAuthenticated, requireStaffMember];
 const orgOwner = [isAuthenticated, requireOrgOwnerAccess];
 
 // ── Phase 2: custom field definitions (must be before /:id routes) ──

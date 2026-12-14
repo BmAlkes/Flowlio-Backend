@@ -4,6 +4,7 @@ import { logger } from "@/utils/logger.util";
 import { eq, asc } from "drizzle-orm";
 import { supportTicketMessages } from "../../schema/schema";
 import status from "http-status";
+import { findAccessibleTicket } from "./ticket-access";
 
 export const getSupportTicketMessages = async (
   req: Request,
@@ -17,6 +18,14 @@ export const getSupportTicketMessages = async (
       res.status(status.UNAUTHORIZED).json({
         success: false,
         message: "User not authenticated",
+      });
+      return;
+    }
+
+    if (!(await findAccessibleTicket(ticketId, user))) {
+      res.status(status.NOT_FOUND).json({
+        success: false,
+        message: "Support ticket not found",
       });
       return;
     }

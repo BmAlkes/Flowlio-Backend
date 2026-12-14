@@ -3,11 +3,17 @@ import { database } from "@/configs/connection.config";
 import { automationRuns } from "@/schema/schema";
 import { eq, and, or, isNull, desc } from "drizzle-orm";
 import { logger } from "@/utils/logger.util";
+import { resolveAutomationOrg } from "@/modules/automations/automation-org";
 
 export const getAutomationHistory = async (req: Request, res: Response): Promise<void> => {
   try {
     const { key } = req.params;
-    const organizationId = (req.query.organizationId as string) || req.user?.organizationId;
+    const scope = resolveAutomationOrg(req, req.query.organizationId);
+    if (!scope.allowed) {
+      res.status(403).json({ success: false, message: "You can only manage your own organization's automations" });
+      return;
+    }
+    const organizationId = scope.organizationId ?? req.user?.organizationId;
     const page = Math.max(1, parseInt(req.query.page as string) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 20));
     const offset = (page - 1) * limit;
