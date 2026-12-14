@@ -23,6 +23,7 @@ import fs from "fs";
 import path from "path";
 import { logger } from "@/utils/logger.util";
 import { ChatCompletionMessageParam } from "openai/resources/chat";
+import { AI_MODELS } from "@/config/ai-models";
 
 // Heavy dependencies (pdf-parse, pdf-lib, pdfjs-dist, tesseract.js)
 // are imported dynamically when needed to avoid blocking server startup
@@ -144,7 +145,7 @@ export class OpenAIService {
       Remember: You're a completely free-form AI assistant - users can ask you absolutely anything!`;
 
       const response = await meteredChat(this.openai, {
-        model: "gpt-5",
+        model: AI_MODELS.reasoning,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userInput },
@@ -233,7 +234,7 @@ export class OpenAIService {
       }
 
       const response = await meteredChat(this.openai, {
-        model: "gpt-5",
+        model: AI_MODELS.reasoning,
         messages: [
           {
             role: "system",
@@ -331,7 +332,7 @@ export class OpenAIService {
       }));
 
       const response = await meteredChat(this.openai, {
-        model: "gpt-3.5-turbo",
+        model: AI_MODELS.light,
         messages: [
           {
             role: "system",
@@ -418,7 +419,7 @@ export class OpenAIService {
       }
 
       const response = await meteredChat(this.openai, {
-        model: "gpt-3.5-turbo",
+        model: AI_MODELS.light,
         messages: [
           {
             role: "system",
@@ -518,7 +519,7 @@ export class OpenAIService {
         const base64Image = fileBuffer.toString("base64");
 
         const response = await meteredChat(this.openai, {
-          model: "gpt-4o", // Using GPT-4 with vision
+          model: AI_MODELS.main,
           messages: [
             {
               role: "system",
@@ -822,7 +823,7 @@ export class OpenAIService {
         });
 
         const response = await meteredChat(this.openai, {
-          model: "gpt-4o",
+          model: AI_MODELS.main,
           messages: [
             {
               role: "system",
@@ -872,21 +873,21 @@ export class OpenAIService {
         return null;
       }
 
-      logger.info("🎨 Generating image with gpt-image-1:", {
+      logger.info("🎨 Generating image with image model:", {
         prompt: prompt.substring(0, 100) + "...",
         size,
-        model: "gpt-image-1",
+        model: AI_MODELS.image,
       });
 
       const response = await meteredImage(this.openai, {
-        model: "gpt-image-1",
+        model: AI_MODELS.image,
         prompt: prompt,
         n: 1,
         size: size,
         quality: "high",
       });
 
-      logger.info("🎨 gpt-image-1 response received:", {
+      logger.info("🎨 Image response received:", {
         hasData: !!response.data,
         dataLength: response.data?.length || 0,
       });
@@ -894,7 +895,7 @@ export class OpenAIService {
       const image = response.data?.[0];
       if (!image) return null;
 
-      // gpt-image-1 can return base64 data, which is safest for immediate chat rendering.
+      // GPT image models can return base64 data, which is safest for immediate chat rendering.
       if (image.b64_json) {
         return `data:image/png;base64,${image.b64_json}`;
       }
@@ -1062,7 +1063,7 @@ Always be helpful, accurate, and engaging. If you need to generate images, use t
       }
 
       const response = await meteredChat(this.openai, {
-        model: "gpt-4o", // Using GPT-4o for now, will be GPT-5 when available
+        model: AI_MODELS.main,
         messages: messages as ChatCompletionMessageParam[],
         max_tokens: 2000,
         temperature: 0.7,
@@ -1098,7 +1099,7 @@ Always be helpful, accurate, and engaging. If you need to generate images, use t
         response: content,
         type,
         metadata: {
-          model: "gpt-4o",
+          model: AI_MODELS.main,
           tokens: response.usage?.total_tokens || 0,
           promptTokens: response.usage?.prompt_tokens ?? 0,
           completionTokens: response.usage?.completion_tokens ?? 0,
@@ -1214,7 +1215,7 @@ Return JSON in this exact format:
 }${projectsContext}${usersContext}`;
 
       const response = await meteredChat(this.openai, {
-        model: "gpt-4o",
+        model: AI_MODELS.main,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userInput },
@@ -1499,7 +1500,7 @@ ${JSON.stringify(projectsSummary, null, 2)}
 Please analyze this data and generate a comprehensive weekly summary.`;
 
       const response = await meteredChat(this.openai, {
-        model: "gpt-4o",
+        model: AI_MODELS.main,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt },

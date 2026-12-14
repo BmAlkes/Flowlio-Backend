@@ -33,6 +33,7 @@ import multer from "multer";
 import path from "path";
 import fs from "fs";
 import { aiGateway } from "@/services/ai-gateway.service";
+import { AI_MODELS } from "@/config/ai-models";
 // Lazy import - only load OpenAI service when actually needed
 // This prevents blocking server startup
 
@@ -143,7 +144,7 @@ export const generateEventSuggestions = async (
         suggestion: aiSuggestion,
         timeSlots: timeSlotsSuggestions?.suggestions || null,
         metadata: {
-          model: "gpt-3.5-turbo",
+          model: AI_MODELS.light,
           timestamp: new Date().toISOString(),
           contextEvents: recentEvents.length,
         },
@@ -1038,7 +1039,7 @@ export const advancedConversation = async (
       messages: gatewayMessages,
       orgId: req.user?.organizationId,
       userId: req.user?.id,
-      model: "gpt-4o",
+      model: AI_MODELS.main,
       endpoint: req.originalUrl || req.path,
     });
 
@@ -1090,7 +1091,7 @@ export const testOpenAI = async (req: any, res: Response): Promise<void> => {
       messages: [{ role: "user", content: "Hello, this is a test message." }],
       orgId: req.user?.organizationId,
       userId: req.user?.id,
-      model: "gpt-4o",
+      model: AI_MODELS.main,
       endpoint: req.originalUrl || req.path,
     });
 
@@ -1166,7 +1167,7 @@ export const generateImage = async (req: any, res: Response): Promise<void> => {
     }
 
     const imageTokenCost = 1000;
-    const imageModel = "gpt-image-1";
+    const imageModel = AI_MODELS.image;
 
     res.status(200).json({
       success: true,
@@ -1379,7 +1380,7 @@ Generate a complete professional proposal with the following sections. Return ON
       messages: [{ role: "user", content: proposalPrompt }],
       orgId: req.user?.organizationId,
       userId: req.user?.id,
-      model: "gpt-4o",
+      model: AI_MODELS.main,
       endpoint: req.originalUrl || req.path,
     });
 

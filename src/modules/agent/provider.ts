@@ -1,6 +1,7 @@
 import OpenAI from 'openai';
 import { env } from '../../utils/env.util';
 import { meterAI,estimateChatReservation } from '../../services/ai-metering.service';
+import { AI_MODELS,adaptChatParams } from '../../config/ai-models';
 import { AgentError,type Context,type Generation,type Turn } from './policy';
 import type { Toolbox } from './tools';
 
@@ -42,7 +43,7 @@ export async function converse(input:Generation,context:Context,history:Turn[],t
   if(round>0&&Date.now()-started>80_000)throw new AgentError(504,'AI_TIMEOUT');
   // The last round has no tools, so the model has to answer.
   const useTools=!!toolbox&&round<MAX_TOOL_ROUNDS;
-  const params:Params={model:'gpt-4o',messages,response_format:{type:'json_object'},max_tokens:4000,temperature:0.2,...(useTools?{tools:toolbox.definitions as OpenAI.Chat.Completions.ChatCompletionTool[]}:{})};
+  const params:Params={model:AI_MODELS.main,messages,response_format:{type:'json_object'},max_tokens:4000,temperature:0.2,...(useTools?{tools:toolbox.definitions as OpenAI.Chat.Completions.ChatCompletionTool[]}:{})};
   const choice=(await complete(params,round)).choices[0];const calls=choice?.message.tool_calls;
   if(useTools&&choice?.finish_reason==='tool_calls'&&calls?.length){
    messages.push(choice.message as Message);
@@ -62,7 +63,7 @@ export async function generate(input:Generation,context:Context,signal:AbortSign
  if(!env.OPEN_AI)throw new AgentError(503,'AI_PROVIDER_UNAVAILABLE');
  const client=new OpenAI({apiKey:env.OPEN_AI,maxRetries:0,timeout:90_000});
  // Every model call is metered and reserved on its own.
- return converse(input,context,history,toolbox,(params,round)=>meterAI(String(params.model),estimateChatReservation(params),()=>client.chat.completions.create(params,{signal}),r=>{
+ return converse(input,context,history,toolbox,(raw,round)=>{const params=adaptChatParams(raw);return meterAI(String(params.model),estimateChatReservation(params),()=>client.chat.completions.create(params,{signal}),r=>{
   if(!r.usage)throw new Error('Missing usage');return{promptTokens:r.usage.prompt_tokens,completionTokens:r.usage.completion_tokens,totalTokens:r.usage.total_tokens};
- },{agentRunId:input.id,round}));
+ },{agentRunId:input.id,round});});
 }

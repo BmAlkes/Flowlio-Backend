@@ -11,12 +11,13 @@ import { AIAccessError } from "../../utils/ai-context.util";
 import { env } from "../../utils/env.util";
 import { logger } from "../../utils/logger.util";
 import { createPlanner, PlannerError, type Complete } from "./service";
+import { AI_MODELS } from "@/config/ai-models";
 
 /** One metered model call; the answer must be a JSON object. */
 const complete: Complete = async messages => {
   if (!env.OPEN_AI) throw new PlannerError(503, "AI_PROVIDER_UNAVAILABLE");
   const client = new OpenAI({ apiKey: env.OPEN_AI, maxRetries: 0, timeout: 120_000 });
-  const response = await meteredChat(client, { model: "gpt-4o", messages, response_format: { type: "json_object" }, max_tokens: 8000, temperature: 0.3 });
+  const response = await meteredChat(client, { model: AI_MODELS.main, messages, response_format: { type: "json_object" }, max_tokens: 8000, temperature: 0.3 });
   const choice = response.choices[0];
   if (choice?.finish_reason !== "stop") throw new PlannerError(502, "INVALID_AI_OUTPUT");
   try { return JSON.parse(choice.message.content ?? ""); } catch { throw new PlannerError(502, "INVALID_AI_OUTPUT"); }

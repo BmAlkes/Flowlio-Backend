@@ -2,6 +2,7 @@ import type OpenAI from "openai";
 import { AIAccessError, requireAIContext } from "@/utils/ai-context.util";
 import { reserveAITokens, settleAITokens } from "@/services/ai-quota.service";
 import { logger } from "@/utils/logger.util";
+import { adaptChatParams } from "@/config/ai-models";
 
 type ChatParams = OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming;
 type Usage = { promptTokens: number; completionTokens: number; totalTokens: number };
@@ -15,7 +16,7 @@ export function estimateChatReservation(params: ChatParams): number {
     return value;
   });
   return Buffer.byteLength(text, "utf8") + params.messages.length * 32 + 64
-    + images * 4096 + (params.max_tokens ?? 3000);
+    + images * 4096 + (params.max_completion_tokens ?? params.max_tokens ?? 3000);
 }
 
 export async function meterAI<T>(
@@ -59,7 +60,8 @@ export async function meterAI<T>(
   return result;
 }
 
-export function meteredChat(client: OpenAI, params: ChatParams) {
+export function meteredChat(client: OpenAI, raw: ChatParams) {
+  const params = adaptChatParams(raw);
   return meterAI(String(params.model), estimateChatReservation(params),
     () => client.chat.completions.create(params),
     (response) => {
