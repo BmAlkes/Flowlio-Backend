@@ -20,7 +20,9 @@ export function createManualAutomationController<T extends AutomationResult>(def
         res.status(403).json({ success: false, message: "You can only manage your own organization's automations" });
         return;
       }
-      const organizationId = scope.organizationId;
+      // Callers name the organization explicitly; only super admins may omit it (all organizations).
+      const named = typeof req.body?.organizationId === "string" && req.body.organizationId.trim() !== "";
+      const organizationId = named ? scope.organizationId : undefined;
       const isSuperAdmin = !!req.user?.isSuperAdmin;
       logger.info(definition.logStart, { organizationId, isSuperAdmin });
       if (!organizationId && !isSuperAdmin) {
