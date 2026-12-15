@@ -16,15 +16,19 @@ async function withinPlan(c:PoolClient,a:Actor,override:'override_max_tasks'|'ov
 }
 
 // Work that has to happen after the commit, outside the database: Google Calendar and client email.
-export type Effects={updatedEvents:string[];deletedEvents:{googleEventId:string;googleCalendarId:string}[];messages:{to:string;name:string;subject:string;message:string;from:string}[]};
-export const noEffects=():Effects=>({updatedEvents:[],deletedEvents:[],messages:[]});
+export type Effects={updatedEvents:string[];renamedEvents:string[];deletedEvents:{googleEventId:string;googleCalendarId:string}[];messages:{to:string;name:string;subject:string;message:string;from:string}[]};
+export const noEffects=():Effects=>({updatedEvents:[],renamedEvents:[],deletedEvents:[],messages:[]});
 
-// A calendar event of the person confirming, unchanged since the model read it.
-async function ownEvent(c:PoolClient,a:Actor,context:Context,eventId:string){
+// A calendar event of the person confirming, unchanged since the model read it, except by earlier
+// actions of this same review (renaming and then moving one event, confirmed together or one by one).
+async function ownEvent(c:PoolClient,a:Actor,context:Context,eventId:string,runId:string){
  const old=context.sources.find(s=>s.kind==='calendar'&&s.id===eventId);
  const row=(await c.query('select id,title,updated_at,google_event_id,google_calendar_id from calendar_events where id=$1 and organization_id=$2 and user_id=$3 for update',[eventId,a.organizationId,a.id])).rows[0];
  if(!old||!row)throw new AgentError(404,'CONTEXT_NOT_FOUND');
- if(new Date(row.updated_at).toISOString()!==old.data.updated_at)throw new AgentError(409,'SOURCE_CHANGED');
+ if(new Date(row.updated_at).toISOString()!==old.data.updated_at){
+  const ours=(await c.query("select 1 from business_audit_events b join calendar_events e on e.id=b.resource_id where b.organization_id=$1 and b.operation_id=$2 and b.resource_id=$3 and b.action in ('agent.reschedule_event','agent.update_event') and b.occurred_at>=e.updated_at limit 1",[a.organizationId,runId,eventId])).rowCount;
+  if(!ours)throw new AgentError(409,'SOURCE_CHANGED');
+ }
  return row;
 }
 // A client or lead of this organization that the model was shown.
@@ -48,12 +52,17 @@ export async function execute(c:PoolClient,a:Actor,actions:Action[],context:Cont
    // Same shape as the Calendar page: the event day is stored as local midnight, hours are whole local hours.
    await c.query("insert into calendar_events(id,title,description,date,start_hour,end_hour,calendar_type,platform,organization_id,user_id,created_at,updated_at) values($1,$2,$3,($4::date::timestamp at time zone $5) at time zone 'UTC',$6,$7,$8,'none',$9,$10,now(),now())",[resourceId,action.title,action.description||null,action.date,tz,action.startHour,action.endHour,action.calendarType,a.organizationId,a.id]);
   }else if(action.type==='reschedule_event'){
-   const row=await ownEvent(c,a,context,action.eventId);
+   const row=await ownEvent(c,a,context,action.eventId,runId);
    await c.query("update calendar_events set date=($2::date::timestamp at time zone $3) at time zone 'UTC',start_hour=$4,end_hour=$5,updated_at=now() where id=$1",[row.id,action.date,tz,action.startHour,action.endHour]);
    resourceId=row.id;title=row.title;href='/dashboard/calender';effects.updatedEvents.push(row.id);
+  }else if(action.type==='update_event'){
+   // Title and description only: the day and hours move with reschedule_event.
+   const row=await ownEvent(c,a,context,action.eventId,runId);
+   await c.query('update calendar_events set title=coalesce($2,title),description=case when $3::boolean then $4 else description end,updated_at=now() where id=$1',[row.id,action.title??null,action.description!==undefined,action.description||null]);
+   resourceId=row.id;title=action.title??row.title;href='/dashboard/calender';effects.renamedEvents.push(row.id);
   }else if(action.type==='delete_event'){
    // Only the person's own events can be found, so only those can be deleted.
-   const row=await ownEvent(c,a,context,action.eventId);
+   const row=await ownEvent(c,a,context,action.eventId,runId);
    await c.query('delete from calendar_events where id=$1',[row.id]);
    resourceId=row.id;title=row.title;href='/dashboard/calender';
    if(row.google_event_id)effects.deletedEvents.push({googleEventId:row.google_event_id,googleCalendarId:row.google_calendar_id||'primary'});

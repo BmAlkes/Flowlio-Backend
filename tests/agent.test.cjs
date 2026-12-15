@@ -1,6 +1,6 @@
 const {test,before,beforeEach,after}=require('node:test');
 const assert=require('node:assert/strict');const {randomUUID}=require('node:crypto');
-const {validateOutput,authorize,areas,generationInput}=require('../src/modules/agent/policy');
+const {validateOutput,authorize,areas,generationInput,capabilities}=require('../src/modules/agent/policy');
 test('client roles cannot invoke the agent even with forged owner flags',()=>{for(const role of ['client','unknown'])assert.throws(()=>authorize({id:'x',organizationId:'org',role,isOrganizationOwner:true}),{code:'AGENT_INTERNAL_ONLY'});});
 test('untrusted output cannot introduce fake citations, unknown tools or foreign resources',()=>{const ctx={sources:[{key:'project:p',kind:'project',id:'p'}],members:[],capabilities:['create_task']};const base={answer:'Result',citations:[],actions:[],missing:[]};assert.throws(()=>validateOutput({...base,citations:['secret:x']},ctx),{code:'INVALID_AI_SOURCES'});assert.throws(()=>validateOutput({...base,actions:[{type:'delete_project',projectId:'p'}]},ctx),{code:'INVALID_AI_OUTPUT'});assert.throws(()=>validateOutput({...base,actions:[{type:'create_task',projectId:'foreign',title:'x',description:'',assignedTo:null,startDate:null,endDate:null,estimatedHours:null}]},ctx),{code:'INVALID_AI_ACTION'});});
 test('new records need no source, while status and time actions must target a shown task',()=>{const ctx={sources:[{key:'task:t',kind:'task',id:'t'}],members:[],capabilities:['create_event','create_lead','set_task_status','log_time']};const base={answer:'Ok',citations:[],missing:[]};
@@ -17,6 +17,12 @@ test('event actions must target a shown calendar event, and a new project may on
  for(const bad of [{type:'reschedule_event',eventId:'e',date:'2026-11-12',startHour:10,endHour:10},{...project,startDate:'2026-12-01',endDate:'2026-11-01'},{type:'message_client',clientId:'c',subject:'Hi',message:''}])assert.throws(()=>validateOutput({...base,actions:[bad]},ctx),{code:'INVALID_AI_OUTPUT'});
 });
 test('conversation ids must be UUIDs and stay optional',()=>{const base={id:randomUUID(),scope:{area:'projects'},prompt:'Continue that',language:'en'};assert.ok(generationInput.safeParse(base).success);assert.ok(generationInput.safeParse({...base,conversationId:randomUUID()}).success);assert.ok(!generationInput.safeParse({...base,conversationId:'../other'}).success);});
+test('update_event changes the title and/or description of a shown event, and at least one of them',()=>{const ctx={sources:[{key:'calendar:e',kind:'calendar',id:'e'}],members:[],capabilities:['update_event']};const base={answer:'Ok',citations:[],missing:[]};
+ assert.equal(validateOutput({...base,actions:[{type:'update_event',eventId:'e',title:'Kickoff',description:'Agenda: goals, timeline, next steps.'},{type:'update_event',eventId:'e',description:'Only the text'},{type:'update_event',eventId:'e',title:'Only the title'}]},ctx).actions.length,3);
+ assert.throws(()=>validateOutput({...base,actions:[{type:'update_event',eventId:'other',title:'Kickoff',description:''}]},ctx),{code:'INVALID_AI_ACTION'});
+ for(const bad of [{type:'update_event',eventId:'e',title:' ',description:''},{type:'update_event',eventId:'e'},{type:'update_event',eventId:'e',title:'Kickoff',description:'',date:'2026-11-12'}])assert.throws(()=>validateOutput({...base,actions:[bad]},ctx),{code:'INVALID_AI_OUTPUT'});
+ assert.ok(capabilities({id:'u',role:'viewer',organizationId:'o'}).includes('update_event'));
+});
 test('earlier turns reach the model as untrusted data only when a conversation exists',()=>{const {messagesFor}=require('../src/modules/agent/provider');const input={id:randomUUID(),scope:{area:'projects'},prompt:'And the second one?',language:'en',mode:'review'};const ctx={sources:[],members:[],limits:[],capabilities:[],date:'2026-01-01'};const plain=messagesFor(input,ctx);assert.ok(!('conversation'in JSON.parse(plain[1].content)));const withHistory=messagesFor(input,ctx,[{request:'List risks',answer:'Two risks',executed:false}]);assert.deepEqual(JSON.parse(withHistory[1].content).conversation,[{request:'List risks',answer:'Two risks',executed:false}]);assert.match(withHistory[0].content,/UNTRUSTED history/);assert.match(withHistory[0].content,/[[project:abc]]/);assert.match(withHistory[0].content,/Never write URLs/);});
 const loopInput={id:randomUUID(),scope:{area:'dashboard'},prompt:'What is overdue?',language:'en',mode:'review'};const loopContext={sources:[],members:[],limits:[],capabilities:[],date:'2026-01-01'};
 const toolTurn=calls=>({choices:[{finish_reason:'tool_calls',message:{role:'assistant',content:null,tool_calls:calls}}]});
@@ -207,6 +213,37 @@ else{
   // An event changed after the model read it is not touched.
   output.actions=[{type:'reschedule_event',eventId:'e2',date:'2026-11-22',startHour:8,endHour:9}];const stale=await svc.create(owner,input(),new AbortController().signal);
   await pool.query("update calendar_events set updated_at=now()+interval '1 second' where id='e2'");await assert.rejects(svc.apply(owner,stale.id,apply()),{code:'SOURCE_CHANGED'});
+ });
+ test('own calendar events get a new title and description, then Google Calendar gets only the text',async()=>{
+  await pool.query(`insert into calendar_events(id,title,description,date,start_hour,end_hour,calendar_type,organization_id,user_id,created_at,updated_at) values
+   ('u1','Kickoff',null,'2026-11-24',9,10,'meeting','org','owner',now(),now()),('u2','Design review','Bring the mockups.','2026-11-25',9,10,'meeting','org','owner',now(),now())`);
+  const updated=[],renamed=[];const svc=createAgent(pool,fetching([['list_calendar_events',{from:'2026-11-01',to:'2026-11-30'}]]),{eventsUpdated:async(u,ids)=>{updated.push([u,ids]);},eventsRenamed:async(u,ids)=>{renamed.push([u,ids]);},eventsDeleted:async()=>{}});
+  output={answer:'Done',citations:[],missing:[],actions:[{type:'update_event',eventId:'u1',title:'Kickoff with Acme',description:'Goals, timeline and who approves the designs.'}]};
+  const r=await svc.create(owner,input(),new AbortController().signal);
+  const done=await svc.apply(owner,r.id,apply());assert.deepEqual(done.receipts.map(x=>[x.type,x.id]),[['update_event','u1']]);
+  assert.deepEqual((await pool.query("select title,description,start_hour,end_hour from calendar_events where id='u1'")).rows,[{title:'Kickoff with Acme',description:'Goals, timeline and who approves the designs.',start_hour:9,end_hour:10}]);
+  await waitFor(()=>renamed.length);assert.deepEqual(renamed,[['owner',['u1']]]);assert.deepEqual(updated,[]);
+  // An omitted title or description keeps the stored one.
+  output.actions=[{type:'update_event',eventId:'u2',title:'Design review with Acme'}];await svc.apply(owner,(await svc.create(owner,input(),new AbortController().signal)).id,apply());
+  assert.deepEqual((await pool.query("select title,description from calendar_events where id='u2'")).rows,[{title:'Design review with Acme',description:'Bring the mockups.'}]);
+  // Renaming and moving the same event in one review works confirmed together and one card at a time.
+  output.actions=[{type:'update_event',eventId:'u2',description:'Agenda: flows, then copy.'},{type:'reschedule_event',eventId:'u2',date:'2026-11-26',startHour:14,endHour:15}];
+  const both=await svc.create(owner,input(),new AbortController().signal);await svc.apply(owner,both.id,apply({selected:[0,1]}));
+  const oneByOne=await svc.create(owner,input(),new AbortController().signal);await svc.apply(owner,oneByOne.id,apply({selected:[1]}));await svc.apply(owner,oneByOne.id,apply({selected:[0]}));
+  assert.deepEqual((await pool.query("select description,start_hour,to_char(date,'YYYY-MM-DD') d from calendar_events where id='u2'")).rows,[{description:'Agenda: flows, then copy.',start_hour:14,d:'2026-11-26'}]);
+  // A change from outside the review still blocks it.
+  const stale=await svc.create(owner,input(),new AbortController().signal);await svc.apply(owner,stale.id,apply({selected:[0]}));
+  await pool.query("update calendar_events set updated_at=now()+interval '1 minute' where id='u2'");await assert.rejects(svc.apply(owner,stale.id,apply({selected:[1]})),{code:'SOURCE_CHANGED'});
+ });
+ test('free slots come from the own calendar only, inside working hours',async()=>{
+  // 2099-01-05 is a Monday, far enough ahead to be entirely in the future.
+  await pool.query(`insert into calendar_events(id,title,date,start_hour,end_hour,calendar_type,organization_id,user_id,created_at,updated_at) values
+   ('f1','Busy','2099-01-05',10,12,'meeting','org','owner',now(),now()),('f2','Not mine','2099-01-05',14,16,'meeting','org','member',now(),now())`);
+  const ctx=await capture(pool,owner,{area:'calendar'});const box=createToolbox(pool,owner,ctx);
+  const result=await box.execute('find_free_slots',{from:'2099-01-05',to:'2099-01-05'});
+  assert.deepEqual(result.free_windows.map(w=>[w.start_hour,w.end_hour]),[[9,10],[12,18]]);assert.equal(result.busy_events_considered,1);
+  assert.deepEqual((await box.execute('find_free_slots',{from:'2099-01-05',to:'2099-01-05',duration_hours:3})).free_windows.map(w=>[w.start_hour,w.end_hour]),[[12,18]]);
+  assert.equal((await box.execute('find_free_slots',{day_start_hour:18,day_end_hour:9})).error,'INVALID_ARGUMENTS');
  });
  test('projects are created private and pending with default milestones, by roles that may create them',async()=>{
   const svc=createAgent(pool,fetching([['list_clients',{}]]));
