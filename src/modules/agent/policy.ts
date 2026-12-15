@@ -24,11 +24,11 @@ export const actionInput=z.discriminatedUnion('type',[
  z.object({type:z.literal('log_time'),taskId:id,date,minutes:z.number().int().min(1).max(1440),description:z.string().trim().max(500)}).strict(),
  z.object({type:z.literal('reschedule_event'),eventId:id,date,startHour:hour,endHour:hour}).strict(),
  z.object({type:z.literal('delete_event'),eventId:id}).strict(),
- z.object({type:z.literal('update_event'),eventId:id,title:z.string().trim().min(1).max(160),description:z.string().max(2000)}).strict(),
+ z.object({type:z.literal('update_event'),eventId:id,title:z.string().trim().min(1).max(160).optional(),description:z.string().max(2000).optional()}).strict(),
  z.object({type:z.literal('create_project'),name:z.string().trim().min(1).max(160),description:z.string().max(4000),clientId:id.nullable(),startDate:date.nullable(),endDate:date.nullable()}).strict(),
  z.object({type:z.literal('add_client_note'),clientId:id,interactionType:z.enum(['note','call','email','meeting']),content:z.string().trim().min(1).max(4000)}).strict(),
  z.object({type:z.literal('message_client'),clientId:id,subject:z.string().trim().min(1).max(160),message:z.string().trim().min(1).max(4000)}).strict(),
-]).superRefine((v,c)=>{if('startDate'in v&&v.startDate&&v.endDate&&v.startDate>v.endDate)c.addIssue({code:'custom',message:'Invalid date order'});if((v.type==='create_event'||v.type==='reschedule_event')&&v.endHour<=v.startHour)c.addIssue({code:'custom',message:'Invalid hours'});});
+]).superRefine((v,c)=>{if('startDate'in v&&v.startDate&&v.endDate&&v.startDate>v.endDate)c.addIssue({code:'custom',message:'Invalid date order'});if((v.type==='create_event'||v.type==='reschedule_event')&&v.endHour<=v.startHour)c.addIssue({code:'custom',message:'Invalid hours'});if(v.type==='update_event'&&v.title===undefined&&v.description===undefined)c.addIssue({code:'custom',message:'Nothing to update'});});
 // Actions that reach someone outside the team: they need the separate sharing confirmation.
 export const clientFacing=['client_request','message_client'];
 export type Action=z.infer<typeof actionInput>;

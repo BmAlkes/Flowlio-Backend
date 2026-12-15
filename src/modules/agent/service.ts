@@ -19,6 +19,7 @@ const snapshotHash=(value:unknown)=>hash(JSON.parse(JSON.stringify(value??null,(
 export type Hooks={
  eventsCreated?:(userId:string,eventIds:string[])=>Promise<void>;
  eventsUpdated?:(userId:string,eventIds:string[])=>Promise<void>;
+ eventsRenamed?:(userId:string,eventIds:string[])=>Promise<void>;
  eventsDeleted?:(userId:string,events:Effects['deletedEvents'])=>Promise<void>;
  clientMessages?:(messages:Effects['messages'])=>Promise<void>;
 };
@@ -71,6 +72,7 @@ export function createAgent(pool:Pool,provider:Provider,hooks:Hooks={}){
    const events=executed.filter(x=>x.type==='create_event').map(x=>x.id);
    if(events.length&&hooks.eventsCreated)void hooks.eventsCreated(a.id,events).catch(()=>{});
    if(effects.updatedEvents.length&&hooks.eventsUpdated)void hooks.eventsUpdated(a.id,effects.updatedEvents).catch(()=>{});
+   if(effects.renamedEvents.length&&hooks.eventsRenamed)void hooks.eventsRenamed(a.id,effects.renamedEvents).catch(()=>{});
    if(effects.deletedEvents.length&&hooks.eventsDeleted)void hooks.eventsDeleted(a.id,effects.deletedEvents).catch(()=>{});
    if(effects.messages.length&&hooks.clientMessages)void hooks.clientMessages(effects.messages).catch(()=>{});
    return view(updated);

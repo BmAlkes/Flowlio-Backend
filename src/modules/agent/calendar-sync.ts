@@ -37,6 +37,21 @@ export async function updateEventsInGoogle(userId:string,eventIds:string[]){
  }
 }
 
+// A text-only edit: patch the linked Google event's title and description and leave its times alone,
+// since Flowlio keeps whole hours and a full update would round 09:30 to 09:00.
+export async function renameEventsInGoogle(userId:string,eventIds:string[]){
+ if(!(await googleCalendarService.setCredentials(userId)))return;
+ for(const id of eventIds){
+  try{
+   const [event]=await database.select().from(calendarEvents).where(eq(calendarEvents.id,id)).limit(1);
+   if(!event||event.userId!==userId)continue;
+   if(!event.googleEventId){await syncEventsToGoogle(userId,[id]);continue;}
+   await googleCalendarService.updateEvent(userId,event.googleCalendarId||'primary',event.googleEventId,{summary:event.title,description:event.description??''} as Parameters<typeof googleCalendarService.updateEvent>[3]);
+   await database.update(calendarEvents).set({syncStatus:'synced',lastSyncAt:new Date()}).where(eq(calendarEvents.id,id));
+  }catch(error){logger.error('Failed to update an agent calendar event text in Google Calendar',{eventId:id,userId,errorMessage:message(error)});}
+ }
+}
+
 // Same as deleting an event on the Calendar page: the Flowlio event is already gone, remove its Google copy.
 export async function deleteEventsFromGoogle(userId:string,events:Effects['deletedEvents']){
  if(!(await googleCalendarService.setCredentials(userId)))return;
@@ -54,4 +69,4 @@ export async function emailClients(messages:Effects['messages']){
  }
 }
 
-export const agentHooks={eventsCreated:syncEventsToGoogle,eventsUpdated:updateEventsInGoogle,eventsDeleted:deleteEventsFromGoogle,clientMessages:emailClients};
+export const agentHooks={eventsCreated:syncEventsToGoogle,eventsUpdated:updateEventsInGoogle,eventsRenamed:renameEventsInGoogle,eventsDeleted:deleteEventsFromGoogle,clientMessages:emailClients};
